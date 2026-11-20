@@ -1,4 +1,29 @@
 // Tukaj so pravila vedenja mačk ločena od glavne scene, da je main.js bolj pregleden.
+// Pri izbiri stanja uporabljamo isto osnovno idejo kot pri vajah:
+// vhodne podatke preberemo, izračunamo razdaljo/smer in izberemo naslednje stanje.
+
+function findNearestTarget(catPosition, items, isAvailable) {
+    let nearest = null;
+    let nearestDistance = Infinity;
+
+    for (const item of items) {
+        if (!isAvailable(item)) continue;
+
+        const itemPosition = item.transform.translation;
+        const distance = Math.hypot(
+            itemPosition[0] - catPosition[0],
+            itemPosition[2] - catPosition[2],
+        );
+
+        if (distance < nearestDistance) {
+            nearest = item;
+            nearestDistance = distance;
+        }
+    }
+
+    return nearest;
+}
+
 export function chooseCatAIState(cat, playerPosition, {
     catAttractionActive,
     laserActive,
@@ -8,6 +33,7 @@ export function chooseCatAIState(cat, playerPosition, {
     playerCrouching,
 }) {
     const catPosition = cat.transform.translation;
+    // Uporabimo XZ-ravnino, ker je Y višina mačke in ne vpliva na tlorisno razdaljo.
     const distanceToPlayer = Math.hypot(
         catPosition[0] - playerPosition[0],
         catPosition[2] - playerPosition[2],
@@ -73,16 +99,17 @@ export function chooseCatAIState(cat, playerPosition, {
         cat.aiTimer = 1.5 + Math.random() * 2.5;
     }
 
+    // Smer je 2D vektor v tlorisu; main.js ga uporabi za premik po XZ-ravnini.
     const angle = Math.random() * Math.PI * 2;
     cat.aiDirection = [Math.cos(angle), Math.sin(angle)];
 }
 
 export function getCatBehavior(cat, playerPosition, laserPosition, {
-    catAttractionActive,
     foodItems,
     interactiveProps,
 }) {
     // Funkcija vrne cilj, smer in hitrost, ki jih potem uporabi update zanka.
+    // To loči izračun vedenja od dejanske spremembe Transform komponente.
     let targetX = playerPosition[0];
     let targetZ = playerPosition[2];
     let direction = cat.aiState === 'flee' ? -1 : 1;
@@ -94,19 +121,11 @@ export function getCatBehavior(cat, playerPosition, laserPosition, {
 
     if (cat.aiState === 'seekFood') {
         const catPosition = cat.transform.translation;
-        const nearestFood = foodItems
-            .filter(food => !food.collected)
-            .sort((a, b) => {
-                const distanceA = Math.hypot(
-                    a.transform.translation[0] - catPosition[0],
-                    a.transform.translation[2] - catPosition[2],
-                );
-                const distanceB = Math.hypot(
-                    b.transform.translation[0] - catPosition[0],
-                    b.transform.translation[2] - catPosition[2],
-                );
-                return distanceA - distanceB;
-            })[0];
+        const nearestFood = findNearestTarget(
+            catPosition,
+            foodItems,
+            food => !food.collected,
+        );
 
         if (nearestFood) {
             targetX = nearestFood.transform.translation[0];
@@ -117,19 +136,11 @@ export function getCatBehavior(cat, playerPosition, laserPosition, {
 
     if (cat.aiState === 'seekProp') {
         const catPosition = cat.transform.translation;
-        const nearestProp = interactiveProps
-            .filter(prop => !prop.knocked)
-            .sort((a, b) => {
-                const distanceA = Math.hypot(
-                    a.transform.translation[0] - catPosition[0],
-                    a.transform.translation[2] - catPosition[2],
-                );
-                const distanceB = Math.hypot(
-                    b.transform.translation[0] - catPosition[0],
-                    b.transform.translation[2] - catPosition[2],
-                );
-                return distanceA - distanceB;
-            })[0];
+        const nearestProp = findNearestTarget(
+            catPosition,
+            interactiveProps,
+            prop => !prop.knocked,
+        );
 
         if (nearestProp) {
             targetX = nearestProp.transform.translation[0];
@@ -183,17 +194,13 @@ export function getCatBehavior(cat, playerPosition, laserPosition, {
         speed = 3;
     }
 
-    if (catAttractionActive) {
-        direction = 1;
-        speed = 2.5;
-    }
-
     return { targetX, targetZ, direction, speed };
 }
 
 export function faceCatToMovement(cat, movementX, movementZ) {
     if (Math.hypot(movementX, movementZ) <= 0.001) return;
 
+    // Quaternion izračunamo iz yaw kota, kar je standardna rotacija okoli osi Y.
     const facingAngle = Math.atan2(movementX, movementZ);
     cat.transform.rotation = [
         0,

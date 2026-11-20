@@ -192,6 +192,25 @@ introStyle.textContent = `
         color: #bcae9c;
         font: 13px/1.4 system-ui, sans-serif;
     }
+    .cat-intro-settings {
+        display: grid;
+        gap: 8px;
+        margin-bottom: 28px;
+        padding: 14px 16px;
+        background: #191412;
+        color: #cbbba6;
+        font: 13px/1.4 system-ui, sans-serif;
+    }
+    .cat-intro-settings label {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+    }
+    .cat-intro-settings input {
+        width: min(220px, 42vw);
+        accent-color: #e7ae54;
+    }
     .cat-intro-key {
         display: inline-block;
         min-width: 24px;
@@ -262,11 +281,27 @@ const controls = document.createElement('div');
 controls.className = 'cat-intro-controls';
 controls.innerHTML = '<span><b class="cat-intro-key">WASD</b> move</span><span><b class="cat-intro-key">SHIFT</b> sprint</span><span><b class="cat-intro-key">CTRL</b> crouch</span><span><b class="cat-intro-key">E</b> interact</span><span><b class="cat-intro-key">L</b> laser</span><span><b class="cat-intro-key">SPACE</b> jump</span>';
 
+const settings = document.createElement('div');
+settings.className = 'cat-intro-settings';
+
+const sensitivityLabel = document.createElement('label');
+const sensitivityText = document.createElement('span');
+sensitivityText.textContent = 'Mouse sensitivity';
+const sensitivityInput = document.createElement('input');
+sensitivityInput.type = 'range';
+sensitivityInput.min = '0.0005';
+sensitivityInput.max = '0.006';
+sensitivityInput.step = '0.0001';
+sensitivityInput.value = '0.002';
+sensitivityInput.setAttribute('aria-label', 'Mouse sensitivity');
+sensitivityLabel.append(sensitivityText, sensitivityInput);
+settings.appendChild(sensitivityLabel);
+
 const startButton = document.createElement('button');
 startButton.className = 'cat-intro-button';
 startButton.textContent = 'Start game';
 
-introPanel.append(introKicker, startTitle, startSubtitle, mission, features, controls, startButton);
+introPanel.append(introKicker, startTitle, startSubtitle, mission, features, controls, settings, startButton);
 startOverlay.appendChild(introPanel);
 document.body.appendChild(startOverlay);
 
@@ -341,7 +376,8 @@ const GROUND_HEIGHT = 1.7;
 const CROUCH_HEIGHT = 0.95;
 
 if (cameraTransform) {
-    cameraTransform.translation = [0, GROUND_HEIGHT, 18];
+    cameraTransform.translation = [-13, GROUND_HEIGHT, 8];
+    cameraTransform.rotation = [0, 0, 0, 1];
 }
 
 const firstPersonController = new FirstPersonController(camera, canvas, {
@@ -349,9 +385,14 @@ const firstPersonController = new FirstPersonController(camera, canvas, {
     yaw: 0,
     maxSpeed: 5,
     acceleration: 20,
-    decay: 0.92,
+    braking: 24,
+    pointerSensitivity: Number(sensitivityInput.value),
 });
 camera.addComponent(firstPersonController);
+
+sensitivityInput.addEventListener('input', () => {
+    firstPersonController.pointerSensitivity = Number(sensitivityInput.value);
+});
 
 const monkeyIndex = scene.findIndex(entity => entity.getComponentOfType(Model));
 if (monkeyIndex !== -1) {
@@ -431,8 +472,19 @@ const floorTexture = new Texture({
     isSRGB: true,
 });
 
+// Stene so zdaj ločene od tal, ker je bilo prej vse narejeno z isto
+// osnovno cube teksturo in so sobe izgledale precej prazno.
+const wallImage = await imageLoader.load(
+    new URL('./textures/wall.jpg', import.meta.url)
+);
+const wallTexture = new Texture({
+    image: wallImage,
+    sampler: floorSampler,
+    isSRGB: true,
+});
+
 const wallFloorMaterial = new Material({
-    baseTexture: cubeTexture,
+    baseTexture: wallTexture,
     baseFactor: [1, 1, 1, 1],
 });
 
@@ -461,15 +513,39 @@ function createCubeModel(material) {
     });
 }
 
+// GLB modele za pohištvo naložim enkrat, potem pa jih samo večkrat uporabim.
+// Tako lahko sobe opremim bolj raznoliko, brez podvajanja tekstur v pomnilniku.
+async function loadFurnitureModel(fileName) {
+    const loader = new GLTFLoader();
+    await loader.load(new URL(`./models/furniture/${fileName}`, import.meta.url));
+    const root = loader.loadScene(loader.defaultScene)[0];
+    const model = root.getComponentOfType(Model);
+    if (!model) {
+        throw new Error(`Furniture model ${fileName} does not contain a mesh`);
+    }
+    return model;
+}
+
+const standingLampModel = await loadFurnitureModel('lamp_standing.glb');
+const tableLampModel = await loadFurnitureModel('lamp_table.glb');
+const chairModel = await loadFurnitureModel('chair_A_wood.glb');
+const tableModel = await loadFurnitureModel('table_low.glb');
+const rugModel = await loadFurnitureModel('rug_oval_B.glb');
+
 const propMaterial = new Material({
     baseTexture: cubeTexture,
     baseFactor: [0.8, 0.25, 0.7, 1],
 });
 
+const boxMaterial = new Material({
+    baseTexture: cubeTexture,
+    baseFactor: [0.58, 0.29, 0.1, 1],
+});
+
 const interactiveProps = [];
 
 // Predmete hranim posebej, ker jih lahko mačke prevrnejo, igralec pa pospravi.
-function addInteractiveProp(name, position, scale) {
+function addInteractiveProp(name, position, scale, material = propMaterial) {
     const prop = new Entity();
     const transform = new Transform({
         translation: [...position],
@@ -477,7 +553,7 @@ function addInteractiveProp(name, position, scale) {
         scale: [...scale],
     });
     prop.addComponent(transform);
-    prop.addComponent(createCubeModel(propMaterial));
+    prop.addComponent(createCubeModel(material));
     scene.push(prop);
 
     const collider = {
@@ -498,7 +574,8 @@ function addInteractiveProp(name, position, scale) {
 
 addInteractiveProp('vaza', [6, 0.8, 18], [0.6, 0.8, 0.6]);
 addInteractiveProp('svetilka', [-6, 1.2, -18], [0.45, 1.2, 0.45]);
-addInteractiveProp('skatla', [18, 0.7, -6], [1.2, 0.7, 1.2]);
+addInteractiveProp('skatla', [18, 0.7, -6], [1.2, 0.7, 1.2], boxMaterial);
+addInteractiveProp('nova skatla', [14, 0.45, 17], [0.8, 0.45, 0.8], boxMaterial);
 
 const laserMaterial = new Material({
     baseTexture: cubeTexture,
@@ -633,6 +710,27 @@ function addFurniturePart(translation, scale, material = wallFloorMaterial) {
     addCollider(transform, scale, { isWall: true });
 }
 
+function addGLBFurniture(model, translation, scale, {
+    colliderHalfSize = null,
+    rotation = [0, 0, 0, 1],
+} = {}) {
+    const furniture = new Entity();
+    const transform = new Transform({
+        translation: [...translation],
+        rotation: [...rotation],
+        scale: [...scale],
+    });
+    furniture.addComponent(transform);
+    furniture.addComponent(model);
+    scene.push(furniture);
+
+    if (colliderHalfSize) {
+        addCollider(transform, [...colliderHalfSize], { isWall: true });
+    }
+
+    return furniture;
+}
+
 // To so skrivališča, kjer se mačke lahko skrijejo pred igralcem.
 addFurniturePart([-17, 3, -17], [3, 0.3, 2]);
 for (const [x, z] of [[-19.5, -17], [-14.5, -17], [-17, -18.5], [-17, -15.5]]) {
@@ -647,6 +745,26 @@ addFurniturePart([-17, 1.5, 19], [2, 1, 0.2]);
 addFurniturePart([-17, 1.5, 15], [2, 1, 0.2]);
 addFurniturePart([-19, 1.5, 17], [0.2, 1, 2]);
 addFurniturePart([-15, 1.5, 17], [0.2, 1, 2]);
+
+// Vsaka soba dobi svojo kombinacijo pohištva, da prostor deluje bolj kot
+// najeti dom za mačke in ne samo kot testna kocka.
+addGLBFurniture(tableModel, [10, 0.55, 10], [1.7, 1.7, 1.7], {
+    colliderHalfSize: [2, 0.8, 1.3],
+});
+addGLBFurniture(chairModel, [10, 0, 8.4], [2, 2, 2], {
+    colliderHalfSize: [0.8, 1.2, 0.8],
+});
+addGLBFurniture(rugModel, [-10, 0.02, 10], [2.4, 0.35, 2.4]);
+addGLBFurniture(standingLampModel, [-10, 0, -10], [1.5, 1.5, 1.5], {
+    colliderHalfSize: [0.7, 2, 0.7],
+});
+addGLBFurniture(tableLampModel, [10, 0.5, -10], [1.8, 1.8, 1.8], {
+    colliderHalfSize: [0.8, 1.2, 0.8],
+});
+addGLBFurniture(chairModel, [-10, 0, -8.5], [2, 2, 2], {
+    colliderHalfSize: [0.8, 1.2, 0.8],
+    rotation: [0, 0.707, 0, 0.707],
+});
 
 // =========================
 //  STROP + STENE
@@ -712,11 +830,29 @@ function addDivider(translation, scale) {
     addCollider(divider.getComponentOfType(Transform), scale, { isWall: true });
 }
 
-// Notranje stene razdelijo prostor na sobe, vmes pa ostanejo odprta vrata.
-addDivider([-ROOM_DIVIDER, ROOM_HEIGHT / 2, -14], [0.35, ROOM_HEIGHT / 2, 8]);
-addDivider([-ROOM_DIVIDER, ROOM_HEIGHT / 2, 14], [0.35, ROOM_HEIGHT / 2, 8]);
-addDivider([-14, ROOM_HEIGHT / 2, ROOM_DIVIDER], [8, ROOM_HEIGHT / 2, 0.35]);
-addDivider([14, ROOM_HEIGHT / 2, ROOM_DIVIDER], [8, ROOM_HEIGHT / 2, 0.35]);
+// Tloris sledi poslani skici: dnevna soba je levo, kuhinja zgoraj
+// desno, spalnica spodaj desno, kopalnica in hodnik pa sta vmes.
+// Segmente namenoma pustim ločene, da ostanejo odprtine za vrata.
+addDivider([-2, ROOM_HEIGHT / 2, 17], [0.35, ROOM_HEIGHT / 2, 5]);
+addDivider([-2, ROOM_HEIGHT / 2, -17], [0.35, ROOM_HEIGHT / 2, 5]);
+addDivider([-2, ROOM_HEIGHT / 2, 0], [0.35, ROOM_HEIGHT / 2, 3]);
+addDivider([15, ROOM_HEIGHT / 2, 12], [7, ROOM_HEIGHT / 2, 0.35]);
+addDivider([15, ROOM_HEIGHT / 2, -12], [7, ROOM_HEIGHT / 2, 0.35]);
+addDivider([8, ROOM_HEIGHT / 2, 2], [0.35, ROOM_HEIGHT / 2, 2.5]);
+addDivider([8, ROOM_HEIGHT / 2, -7], [0.35, ROOM_HEIGHT / 2, 5]);
+
+// Balkon na jugozahodni strani ima nizko ograjo namesto polne notranje stene.
+addFurniturePart([-12, 0.8, -10.5], [10, 0.8, 0.25], wallFloorMaterial);
+
+// Majhen vhod pri vhodni steni da igri občutek, da igralec res pride v
+// najeto hišo kot mačji nanny, čeprav zaradi enostavnosti ostane brez vrat.
+const doorMaterial = new Material({
+    baseTexture: cubeTexture,
+    baseFactor: [0.22, 0.1, 0.06, 1],
+});
+addFurniturePart([0, 3.2, -21.45], [2.2, 3.2, 0.12], doorMaterial);
+addFurniturePart([-2.8, 2.2, -21.35], [0.12, 2.2, 0.12], doorMaterial);
+addFurniturePart([2.8, 2.2, -21.35], [0.12, 2.2, 0.12], doorMaterial);
 
 // =========================
 //  KOLIDERJI MAČK IN SOB
@@ -726,14 +862,50 @@ addDivider([14, ROOM_HEIGHT / 2, ROOM_DIVIDER], [8, ROOM_HEIGHT / 2, 0.35]);
 //  MAČKE – RAZLIČNA GIBANJA
 // =========================
 const CAT_URL = new URL('./models/cat/cat.gltf', import.meta.url);
+const catLoader = new GLTFLoader();
+await catLoader.load(CAT_URL);
+const catRootIndex = catLoader.gltf.scenes[catLoader.defaultScene].nodes[0];
+
+// Ta model ima armature, zato scena na vrhu nima neposredno svoje mreže.
+// Poiščem vozlišče, ki dejansko vsebuje geometrijo, namesto da bi ugibal
+// glede na ime vozlišča (to se lahko pri izvozu iz Blenderja spremeni).
+function findCatMeshNode(nodeIndex) {
+    const nodeSpec = catLoader.gltf.nodes[nodeIndex];
+    if (nodeSpec.mesh !== undefined) return catLoader.loadNode(nodeIndex);
+
+    for (const childIndex of nodeSpec.children ?? []) {
+        const meshNode = findCatMeshNode(childIndex);
+        if (meshNode) return meshNode;
+    }
+
+    return null;
+}
+
+const catTemplate = findCatMeshNode(catRootIndex);
+if (!catTemplate) {
+    throw new Error('Cat model does not contain a renderable mesh');
+}
 
 const cats = []; // { entity, transform, collider, state, type, ... }
 
+// Model preberem samo enkrat. Prej se je isti GLB naložil za vsako mačko posebej,
+// kar je bilo nepotrebno počasno in je pošiljalo enakih približno 226 KB osemkrat.
+function cloneCatEntity() {
+    const sourceTransform = catTemplate.getComponentOfType(Transform);
+    const catEntity = new Entity();
+    catEntity.addComponent(new Transform({
+        translation: [...sourceTransform.translation],
+        rotation: [...sourceTransform.rotation],
+        scale: [...sourceTransform.scale],
+    }));
+
+    // Model, mreža in tekstura so lahko skupni, ker spreminjamo samo Transform.
+    catEntity.addComponent(catTemplate.getComponentOfType(Model));
+    return catEntity;
+}
+
 async function spawnCat(startPos, setupFn) {
-    const loader = new GLTFLoader();
-    await loader.load(CAT_URL);
-    const catScene = loader.loadScene(loader.defaultScene);
-    const catEntity = catScene[0];
+    const catEntity = cloneCatEntity();
 
     const t = catEntity.getComponentOfType(Transform);
     t.translation = [...startPos];
@@ -773,6 +945,7 @@ async function spawnCat(startPos, setupFn) {
         canHide: true,
         canAttack: true,
         jumpTime: 0,
+        animationTime: Math.random() * Math.PI * 2,
         attackTime: 0,
         attackCooldown: 2 + Math.random() * 4,
         hideTime: 0,
@@ -1397,6 +1570,13 @@ function update(time, dt) {
             continue;
         }
 
+        // Ker GLB trenutno nima še implementiranega skinninga, naredim za
+        // začetek preprosto proceduralno animacijo dihanja. Mačke so zato
+        // videti žive tudi takrat, ko stojijo ali iščejo hrano.
+        cat.animationTime += dt;
+        const breathing = Math.abs(Math.sin(cat.animationTime * 4)) * 0.025;
+        cat.transform.scale = [1.2, 1.2 + breathing, 1.2];
+
         const t = cat.transform;
         const p = t.translation;
 
@@ -1576,5 +1756,12 @@ function resize({ displaySize: { width, height } }) {
     camera.getComponentOfType(Camera).aspect = width / height;
 }
 
-new ResizeSystem({ canvas, resize }).start();
+// Omejitev prepreči, da bi se canvas zaradi napačnega izračuna velikosti
+// povečal na več milijonov pikslov in s tem sesul WebGPU teksture.
+new ResizeSystem({
+    canvas,
+    resize,
+    maxWidth: 4096,
+    maxHeight: 4096,
+}).start();
 new UpdateSystem({ update, render }).start();

@@ -10,7 +10,7 @@ export class FirstPersonController {
         velocity = [0, 0, 0],
         acceleration = 50,
         maxSpeed = 5,
-        decay = 0.99999,
+        braking = 24,
         pointerSensitivity = 0.002,
     } = {}) {
         this.entity = entity;
@@ -24,8 +24,9 @@ export class FirstPersonController {
         this.velocity = velocity;
         this.acceleration = acceleration;
         this.maxSpeed = maxSpeed;
-        this.decay = decay;
+        this.braking = braking;
         this.pointerSensitivity = pointerSensitivity;
+        this.ignoreNextPointerMove = false;
 
         this.initHandlers();
     }
@@ -44,6 +45,9 @@ export class FirstPersonController {
         element.addEventListener('click', e => element.requestPointerLock());
         doc.addEventListener('pointerlockchange', e => {
             if (doc.pointerLockElement === element) {
+                // Some browsers report the cursor movement used to enter pointer lock
+                // as the first delta. It is not an intentional camera movement.
+                this.ignoreNextPointerMove = true;
                 doc.addEventListener('pointermove', this.pointermoveHandler);
             } else {
                 doc.removeEventListener('pointermove', this.pointermoveHandler);
@@ -58,39 +62,36 @@ export class FirstPersonController {
         const forward = [-sin, 0, -cos];
         const right = [cos, 0, -sin];
 
-        // Map user input to the acceleration vector.
-        const acc = vec3.create();
+        // Map user input to a normalized direction so diagonal movement is not faster.
+        const input = vec3.create();
         if (this.keys['KeyW']) {
-            vec3.add(acc, acc, forward);
+            vec3.add(input, input, forward);
         }
         if (this.keys['KeyS']) {
-            vec3.sub(acc, acc, forward);
+            vec3.sub(input, input, forward);
         }
         if (this.keys['KeyD']) {
-            vec3.add(acc, acc, right);
+            vec3.add(input, input, right);
         }
         if (this.keys['KeyA']) {
-            vec3.sub(acc, acc, right);
+            vec3.sub(input, input, right);
         }
 
-        // Update velocity based on acceleration.
-        vec3.scaleAndAdd(this.velocity, this.velocity, acc, dt * this.acceleration);
-
-        // If there is no user input, apply decay.
-        if (!this.keys['KeyW'] &&
-            !this.keys['KeyS'] &&
-            !this.keys['KeyD'] &&
-            !this.keys['KeyA'])
-        {
-            const decay = Math.exp(dt * Math.log(1 - this.decay));
-            vec3.scale(this.velocity, this.velocity, decay);
+        const inputLength = vec3.length(input);
+        if (inputLength > 0) {
+            vec3.scale(input, input, 1 / inputLength);
         }
 
-        // Limit speed to prevent accelerating to infinity and beyond.
-        const speed = vec3.length(this.velocity);
-        if (speed > this.maxSpeed) {
-            vec3.scale(this.velocity, this.velocity, this.maxSpeed / speed);
-        }
+        // Approach a target velocity instead of continuously accumulating speed.
+        // This gives walking a short response time and a firm stop when released.
+        const targetVelocity = vec3.scale(vec3.create(), input, this.maxSpeed);
+        const response = inputLength > 0 ? this.acceleration : this.braking;
+        const blend = 1 - Math.exp(-response * dt);
+        this.velocity[0] += (targetVelocity[0] - this.velocity[0]) * blend;
+        this.velocity[2] += (targetVelocity[2] - this.velocity[2]) * blend;
+
+        if (Math.abs(this.velocity[0]) < 0.001) this.velocity[0] = 0;
+        if (Math.abs(this.velocity[2]) < 0.001) this.velocity[2] = 0;
 
         const transform = this.entity.getComponentOfType(Transform);
         if (transform) {
@@ -107,6 +108,11 @@ export class FirstPersonController {
     }
 
     pointermoveHandler(e) {
+        if (this.ignoreNextPointerMove) {
+            this.ignoreNextPointerMove = false;
+            return;
+        }
+
         const dx = e.movementX;
         const dy = e.movementY;
 

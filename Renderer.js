@@ -51,6 +51,21 @@ export class Renderer extends BaseRenderer {
             .then(response => response.text());
         const module = this.device.createShaderModule({ code });
 
+        // Cozy paket ima nekaj materialov samo z barvnim faktorjem in brez
+        // slike. Za takšne materiale uporabim belo 1x1 teksturo, da shader
+        // lahko ostane enak in barvni faktor še vedno deluje.
+        this.defaultMaterialTexture = WebGPU.createTexture(this.device, {
+            data: new Uint8Array([255, 255, 255, 255]),
+            size: [1, 1],
+            bytesPerRow: 4,
+            rowsPerImage: 1,
+            usage: GPUTextureUsage.TEXTURE_BINDING,
+        });
+        this.defaultMaterialSampler = this.device.createSampler({
+            minFilter: 'linear',
+            magFilter: 'linear',
+        });
+
         this.pipeline = await this.device.createRenderPipelineAsync({
             layout: 'auto',
             vertex: {
@@ -151,8 +166,12 @@ export class Renderer extends BaseRenderer {
             return this.gpuObjects.get(material);
         }
 
-        const baseTexture = this.prepareImage(material.baseTexture.image).gpuTexture;
-        const baseSampler = this.prepareSampler(material.baseTexture.sampler).gpuSampler;
+        const baseTexture = material.baseTexture
+            ? this.prepareImage(material.baseTexture.image).gpuTexture
+            : this.defaultMaterialTexture;
+        const baseSampler = material.baseTexture
+            ? this.prepareSampler(material.baseTexture.sampler).gpuSampler
+            : this.defaultMaterialSampler;
 
         const materialUniformBuffer = this.device.createBuffer({
             size: 16,

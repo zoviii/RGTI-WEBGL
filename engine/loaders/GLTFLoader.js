@@ -13,7 +13,6 @@ import {
     Vertex,
 } from '../core/core.js';
 
-// TODO: GLB support
 // TODO: accessors with no buffer views (zero-initialized)
 // TODO: image from buffer view
 // TODO: mipmaps
@@ -29,14 +28,71 @@ export class GLTFLoader {
      */
     async load(url) {
         this.gltfUrl = url;
-        this.gltf = await this.fetchJson(this.gltfUrl);
+        const response = await fetch(this.gltfUrl);
+        if (!response.ok) {
+            throw new Error(`GLTFLoader: failed to load ${this.gltfUrl} (${response.status})`);
+        }
+
+        const data = await response.arrayBuffer();
+        const header = new DataView(data, 0, Math.min(data.byteLength, 12));
+        if (header.byteLength >= 4 && header.getUint32(0, true) === 0x46546C67) {
+            this.gltf = this.parseGLB(data);
+        } else {
+            this.gltf = JSON.parse(new TextDecoder().decode(data));
+        }
+
         this.defaultScene = this.gltf.scene ?? 0;
         this.cache = new Map();
+
+        // Pri GLB je geometrija v BIN chunku, zato je ni treba ponovno
+        // prenašati kot ločeno datoteko.
+        if (this.glbBinaryChunk) {
+            const binaryBuffer = this.gltf.buffers?.find(buffer => buffer.uri === undefined);
+            if (binaryBuffer) {
+                this.cache.set(binaryBuffer, this.glbBinaryChunk);
+            }
+        }
 
         await Promise.all(this.gltf.buffers?.map(buffer => this.preloadBuffer(buffer)) ?? []);
         await Promise.all(this.gltf.images?.map(image => this.preloadImage(image)) ?? []);
 
         return this;
+    }
+
+    parseGLB(data) {
+        const header = new DataView(data, 0, 12);
+        const version = header.getUint32(4, true);
+        const declaredLength = header.getUint32(8, true);
+        if (version !== 2 || declaredLength > data.byteLength) {
+            throw new Error('GLTFLoader: invalid GLB header');
+        }
+
+        let offset = 12;
+        let json = null;
+        this.glbBinaryChunk = null;
+        const decoder = new TextDecoder();
+
+        while (offset + 8 <= declaredLength) {
+            const chunkLength = new DataView(data, offset, 4).getUint32(0, true);
+            const chunkType = new DataView(data, offset + 4, 4).getUint32(0, true);
+            const chunkStart = offset + 8;
+            const chunkEnd = chunkStart + chunkLength;
+            if (chunkEnd > declaredLength) {
+                throw new Error('GLTFLoader: invalid GLB chunk length');
+            }
+
+            if (chunkType === 0x4E4F534A) {
+                json = JSON.parse(decoder.decode(new Uint8Array(data, chunkStart, chunkLength)));
+            } else if (chunkType === 0x004E4942) {
+                this.glbBinaryChunk = data.slice(chunkStart, chunkEnd);
+            }
+            offset = chunkEnd;
+        }
+
+        if (!json) {
+            throw new Error('GLTFLoader: GLB does not contain a JSON chunk');
+        }
+        return json;
     }
 
     // Finds an object in list at the given index, or if the 'name'
@@ -91,6 +147,10 @@ export class GLTFLoader {
     async preloadBuffer(gltfSpec) {
         if (this.cache.has(gltfSpec)) {
             return this.cache.get(gltfSpec);
+        }
+
+        if (!gltfSpec.uri) {
+            throw new Error('GLTFLoader: buffer has no URI or embedded GLB data');
         }
 
         const url = new URL(gltfSpec.uri, this.gltfUrl);
