@@ -890,7 +890,22 @@ const cats = []; // { entity, transform, collider, state, type, ... }
 
 // Model preberem samo enkrat. Prej se je isti GLB naložil za vsako mačko posebej,
 // kar je bilo nepotrebno počasno in je pošiljalo enakih približno 226 KB osemkrat.
-function cloneCatEntity() {
+// Barva, s katero se "pobarva" posamezna mačka: [r, g, b, moč], vse 0–1.
+const CAT_COLORS = [
+    [0, 0, 0, 0],            // original (siva)
+    [1.0, 0.55, 0.2, 1],     // rdečkasta / ginger
+    [1.0, 0.98, 0.95, 1],    // bela
+    [1.0, 0.85, 0.6, 1],     // kremna
+    [0.12, 0.12, 0.14, 1],   // črna
+    [1.0, 0.78, 0.3, 1],     // zlata
+    [0.55, 0.65, 0.85, 1],   // modro-siva
+    [0.55, 0.33, 0.18, 1],   // rjava
+];
+
+// Maska barvanja (ista postavitev kot base.avif). Belo pomeni pobarvano, črno ne (oči)
+const catDyeMaskImage = await imageLoader.load(new URL('./models/cat/dye_mask.png', import.meta.url));
+
+function cloneCatEntity(color) {
     const sourceTransform = catTemplate.getComponentOfType(Transform);
     const catEntity = new Entity();
     catEntity.addComponent(new Transform({
@@ -899,13 +914,29 @@ function cloneCatEntity() {
         scale: [...sourceTransform.scale],
     }));
 
-    // Model, mreža in tekstura so lahko skupni, ker spreminjamo samo Transform.
-    catEntity.addComponent(catTemplate.getComponentOfType(Model));
-    return catEntity;
+    const sourceModel = catTemplate.getComponentOfType(Model);
+    const materials = [];
+    const model = new Model({
+        primitives: sourceModel.primitives.map(primitive => {
+            const material = Object.assign(new Material(), primitive.material, {
+                baseFactor: [...primitive.material.baseFactor],
+                tint: [...color],
+                dyeMaskTexture: new Texture({
+                    image: catDyeMaskImage,
+                    sampler: primitive.material.baseTexture?.sampler,
+                }),
+            });
+            materials.push(material);
+            return new Primitive({ mesh: primitive.mesh, material });
+        }),
+    });
+    catEntity.addComponent(model);
+    return { catEntity, materials };
 }
 
 async function spawnCat(startPos, setupFn) {
-    const catEntity = cloneCatEntity();
+    const color = CAT_COLORS[cats.length % CAT_COLORS.length];
+    const { catEntity, materials } = cloneCatEntity(color);
 
     const t = catEntity.getComponentOfType(Transform);
     t.translation = [...startPos];
@@ -922,6 +953,10 @@ async function spawnCat(startPos, setupFn) {
 
     const cat = {
         entity: catEntity,
+        materials,
+        setColor([r, g, b, strength = 1]) {
+            for (const material of materials) material.tint = [r, g, b, strength];
+        },
         transform: t,
         collider,
         state: 'free',

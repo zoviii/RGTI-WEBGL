@@ -14,7 +14,12 @@ export class Material {
         occlusionFactor = 1,
         roughnessFactor = 1,
         metalnessFactor = 1,
+
+        tint = [0, 0, 0, 0],
+        dyeMaskTexture,
     } = {}) {
+        this.tint = tint;
+        this.dyeMaskTexture = dyeMaskTexture;
         this.baseTexture = baseTexture;
         this.emissionTexture = emissionTexture;
         this.normalTexture = normalTexture;

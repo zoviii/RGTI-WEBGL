@@ -33,6 +33,8 @@ struct ModelUniforms {
 
 struct MaterialUniforms {
     baseFactor: vec4f,
+    // Barvanje teksture: rgb = barva, a = moč (0 = brez barvanja, 1 = polno).
+    tint: vec4f,
 }
 
 struct LightUniforms {
@@ -45,6 +47,7 @@ struct LightUniforms {
 @group(2) @binding(0) var<uniform> material: MaterialUniforms;
 @group(2) @binding(1) var baseTexture: texture_2d<f32>;
 @group(2) @binding(2) var baseSampler: sampler;
+@group(2) @binding(3) var dyeMaskTexture: texture_2d<f32>;
 @group(3) @binding(0) var<uniform> light: LightUniforms;
 
 @vertex
@@ -69,7 +72,14 @@ fn fragment(input: FragmentInput) -> FragmentOutput {
 
     let lambert = max(dot(N, L), 0);
 
-    let materialColor = textureSample(baseTexture, baseSampler, input.texcoords) * material.baseFactor;
+    let texColor = textureSample(baseTexture, baseSampler, input.texcoords);
+    var materialColor = texColor * material.baseFactor;
+
+    let luminance = dot(texColor.rgb, vec3f(0.299, 0.587, 0.114));
+    let shade = mix(0.55, 1.15, smoothstep(0.05, 0.75, luminance));
+    let dyed = material.tint.rgb * shade;
+    let dyeMask = textureSample(dyeMaskTexture, baseSampler, input.texcoords).r;
+    materialColor = vec4f(mix(materialColor.rgb, dyed, material.tint.a * dyeMask), materialColor.a);
     let lambertFactor = vec4(vec3(lambert), 1);
     let ambientFactor = vec4(vec3(light.ambient), 1);
     output.color = materialColor * (lambertFactor + ambientFactor);

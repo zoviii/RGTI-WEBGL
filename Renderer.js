@@ -172,9 +172,12 @@ export class Renderer extends BaseRenderer {
         const baseSampler = material.baseTexture
             ? this.prepareSampler(material.baseTexture.sampler).gpuSampler
             : this.defaultMaterialSampler;
+        const dyeMaskTexture = material.dyeMaskTexture
+            ? this.prepareImage(material.dyeMaskTexture.image).gpuTexture
+            : this.defaultMaterialTexture;
 
         const materialUniformBuffer = this.device.createBuffer({
-            size: 16,
+            size: 32,
             usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
         });
 
@@ -184,6 +187,8 @@ export class Renderer extends BaseRenderer {
                 { binding: 0, resource: { buffer: materialUniformBuffer } },
                 { binding: 1, resource: baseTexture.createView() },
                 { binding: 2, resource: baseSampler },
+                // Brez maske se barvan povsod.
+                { binding: 3, resource: dyeMaskTexture.createView() },
             ],
         });
 
@@ -264,7 +269,8 @@ export class Renderer extends BaseRenderer {
 
     renderPrimitive(primitive) {
         const { materialUniformBuffer, materialBindGroup } = this.prepareMaterial(primitive.material);
-        this.device.queue.writeBuffer(materialUniformBuffer, 0, new Float32Array(primitive.material.baseFactor));
+        const { baseFactor, tint = [0, 0, 0, 0] } = primitive.material;
+        this.device.queue.writeBuffer(materialUniformBuffer, 0, new Float32Array([...baseFactor, ...tint]));
         this.renderPass.setBindGroup(2, materialBindGroup);
 
         const { vertexBuffer, indexBuffer } = this.prepareMesh(primitive.mesh, vertexBufferLayout);
