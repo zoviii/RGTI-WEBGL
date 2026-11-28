@@ -177,7 +177,7 @@ export class Renderer extends BaseRenderer {
             : this.defaultMaterialTexture;
 
         const materialUniformBuffer = this.device.createBuffer({
-            size: 32,
+            size: 48, // baseFactor (vec4) + tint (vec4) + flags (vec4)
             usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
         });
 
@@ -269,8 +269,8 @@ export class Renderer extends BaseRenderer {
 
     renderPrimitive(primitive) {
         const { materialUniformBuffer, materialBindGroup } = this.prepareMaterial(primitive.material);
-        const { baseFactor, tint = [0, 0, 0, 0] } = primitive.material;
-        this.device.queue.writeBuffer(materialUniformBuffer, 0, new Float32Array([...baseFactor, ...tint]));
+        const { baseFactor, tint = [0, 0, 0, 0], unlit = false, alphaCutoff = 0 } = primitive.material;
+        this.device.queue.writeBuffer(materialUniformBuffer, 0, new Float32Array([...baseFactor, ...tint, unlit ? 1 : 0, alphaCutoff, 0, 0,]));
         this.renderPass.setBindGroup(2, materialBindGroup);
 
         const { vertexBuffer, indexBuffer } = this.prepareMesh(primitive.mesh, vertexBufferLayout);

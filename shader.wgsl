@@ -35,6 +35,8 @@ struct MaterialUniforms {
     baseFactor: vec4f,
     // Barvanje teksture: rgb = barva, a = moč (0 = brez barvanja, 1 = polno).
     tint: vec4f,
+    // x = unlit (1 = brez senčenja), y = alphaCutoff (0 = izklopljeno)
+    flags: vec4f,
 }
 
 struct LightUniforms {
@@ -80,9 +82,16 @@ fn fragment(input: FragmentInput) -> FragmentOutput {
     let dyed = material.tint.rgb * shade;
     let dyeMask = textureSample(dyeMaskTexture, baseSampler, input.texcoords).r;
     materialColor = vec4f(mix(materialColor.rgb, dyed, material.tint.a * dyeMask), materialColor.a);
+
+    // za vogale tablice z imeni
+    if (materialColor.a < material.flags.y) {
+        discard;
+    }
+
     let lambertFactor = vec4(vec3(lambert), 1);
     let ambientFactor = vec4(vec3(light.ambient), 1);
-    output.color = materialColor * (lambertFactor + ambientFactor);
+    let lighting = select(lambertFactor + ambientFactor, vec4f(1), material.flags.x > 0.5);
+    output.color = materialColor * lighting;
 
     return output;
 }

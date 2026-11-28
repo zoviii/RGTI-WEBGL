@@ -17,6 +17,8 @@ import {
     Sampler,
     Material,
     Primitive,
+    Mesh,
+    Vertex,
 } from 'engine/core/core.js';
 
 import { Renderer } from './Renderer.js';
@@ -830,8 +832,6 @@ function addDivider(translation, scale) {
     addCollider(divider.getComponentOfType(Transform), scale, { isWall: true });
 }
 
-// Tloris sledi poslani skici: dnevna soba je levo, kuhinja zgoraj
-// desno, spalnica spodaj desno, kopalnica in hodnik pa sta vmes.
 // Segmente namenoma pustim ločene, da ostanejo odprtine za vrata.
 addDivider([-2, ROOM_HEIGHT / 2, 17], [0.35, ROOM_HEIGHT / 2, 5]);
 addDivider([-2, ROOM_HEIGHT / 2, -17], [0.35, ROOM_HEIGHT / 2, 5]);
@@ -867,8 +867,6 @@ await catLoader.load(CAT_URL);
 const catRootIndex = catLoader.gltf.scenes[catLoader.defaultScene].nodes[0];
 
 // Ta model ima armature, zato scena na vrhu nima neposredno svoje mreže.
-// Poiščem vozlišče, ki dejansko vsebuje geometrijo, namesto da bi ugibal
-// glede na ime vozlišča (to se lahko pri izvozu iz Blenderja spremeni).
 function findCatMeshNode(nodeIndex) {
     const nodeSpec = catLoader.gltf.nodes[nodeIndex];
     if (nodeSpec.mesh !== undefined) return catLoader.loadNode(nodeIndex);
@@ -934,6 +932,112 @@ function cloneCatEntity(color) {
     return { catEntity, materials };
 }
 
+// =========================
+//  IMENSKE TABLICE NAD MAČKAMI
+// =========================
+const PLATE_HEIGHT = 0.25;        // višina tablice v svetu, širina se prilagodi imenu
+const PLATE_OFFSET_Y = 0.9;       // koliko nad mačko
+const PLATE_MAX_DISTANCE = 10;    // dlje od tega se tablica skrije
+
+// En kvadrat 1x1 za vse tablice, velikost posamezne nastavim s Transform.scale.
+// Leži v ravnini XY in gleda proti +Z. UV (0,0) je zgoraj levo, ker se tekstura
+// naloži brez flipY.
+const plateMesh = new Mesh({
+    vertices: [
+        new Vertex({ position: [-0.5,  0.5, 0], texcoords: [0, 0], normal: [0, 0, 1] }),
+        new Vertex({ position: [ 0.5,  0.5, 0], texcoords: [1, 0], normal: [0, 0, 1] }),
+        new Vertex({ position: [ 0.5, -0.5, 0], texcoords: [1, 1], normal: [0, 0, 1] }),
+        new Vertex({ position: [-0.5, -0.5, 0], texcoords: [0, 1], normal: [0, 0, 1] }),
+    ],
+    indices: [0, 2, 1, 0, 3, 2],
+});
+
+const plateSampler = new Sampler({
+    minFilter: 'linear',
+    magFilter: 'linear',
+});
+
+// Ime narišem na navaden 2D canvas, ki ga potem uporabim kot teksturo
+// (copyExternalImageToTexture sprejme canvas direktno). Širino canvasa
+// prilagodim dolžini imena, da daljša imena niso stisnjena.
+function createNameTexture(name) {
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    const font = 'bold 64px sans-serif';
+    const padding = 40;
+
+    ctx.font = font;
+    canvas.width = Math.ceil(ctx.measureText(name).width + padding * 2);
+    canvas.height = 128;
+
+    // ob spremembi velikosti canvas pozabi nastavitve, zato font nastavim ponovno
+    ctx.font = font;
+
+    // ozadje, vogali ostanejo prozorni
+    ctx.fillStyle = 'rgba(20, 16, 12, 0.85)';
+    ctx.beginPath();
+    ctx.roundRect(8, 8, canvas.width - 16, canvas.height - 16, 40);
+    ctx.fill();
+
+    // ime
+    ctx.fillStyle = '#ffe9b8';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(name, canvas.width / 2, canvas.height / 2 + 4);
+
+    return new Texture({ image: canvas, sampler: plateSampler });
+}
+
+function createNamePlate(name) {
+    const texture = createNameTexture(name);
+    const aspect = texture.width / texture.height;
+
+    const plate = new Entity();
+    plate.addComponent(new Transform({
+        scale: [PLATE_HEIGHT * aspect, PLATE_HEIGHT, 1],
+    }));
+    plate.addComponent(new Model({
+        primitives: [new Primitive({
+            mesh: plateMesh,
+            material: new Material({
+                baseTexture: texture,
+                unlit: true,        // tablica naj bo vedno enako svetla
+                alphaCutoff: 0.5,   // prozorne vogale zavržem
+            }),
+        })],
+    }));
+    return plate;
+}
+
+function setPlateVisible(cat, visible) {
+    const index = scene.indexOf(cat.plate);
+    if (visible && index === -1) scene.push(cat.plate);
+    if (!visible && index !== -1) scene.splice(index, 1);
+}
+
+// Tablica sledi mački in je obrnjena proti kameri. Vidna je samo, ko je mačka v sceni, ne ko je nošena
+function updateNamePlates(cameraPosition) {
+    for (const cat of cats) {
+        const p = cat.transform.translation;
+        const dx = cameraPosition[0] - p[0];
+        const dz = cameraPosition[2] - p[2];
+
+        const visible = cat.state === 'free'
+            && scene.includes(cat.entity)
+            && Math.hypot(dx, dz) < PLATE_MAX_DISTANCE;
+
+        setPlateVisible(cat, visible);
+        if (!visible) continue;
+
+        const t = cat.plate.getComponentOfType(Transform);
+        t.translation = [p[0], p[1] + PLATE_OFFSET_Y, p[2]];
+
+        // vrtim samo okoli Y, da tablica ostane pokončna
+        const angle = Math.atan2(dx, dz);
+        t.rotation = [0, Math.sin(angle / 2), 0, Math.cos(angle / 2)];
+    }
+}
+
 async function spawnCat(startPos, setupFn) {
     const color = CAT_COLORS[cats.length % CAT_COLORS.length];
     const { catEntity, materials } = cloneCatEntity(color);
@@ -992,6 +1096,7 @@ async function spawnCat(startPos, setupFn) {
     };
 
     setupFn(cat);
+    cat.plate = createNamePlate(cat.name ?? `Mačka ${cat.id + 1}`);
     cats.push(cat);
 
     totalCats++;
@@ -1000,6 +1105,7 @@ async function spawnCat(startPos, setupFn) {
 
 // Mačke so razporejene po sobah in imajo različne osebnosti.
 await spawnCat([-17, 1, -17], (cat) => {
+    cat.name = "Luna";
     cat.hidden = true;
     cat.personality = 'shy';
     cat.holdTimeLimit = 6;
@@ -1010,6 +1116,7 @@ await spawnCat([-17, 1, -17], (cat) => {
 });
 
 await spawnCat([17, 1, 15.2], (cat) => {
+    cat.name = "Sebastijan Veliki";
     cat.hidden = true;
     cat.type = 'lineZ';
     cat.minZ = 14.5;
@@ -1018,6 +1125,7 @@ await spawnCat([17, 1, 15.2], (cat) => {
 });
 
 await spawnCat([-17, 1, 17], (cat) => {
+    cat.name = "Gedžo";
     cat.hidden = true;
     cat.type = 'circle';
     cat.center = [-17, 17];
@@ -1026,6 +1134,7 @@ await spawnCat([-17, 1, 17], (cat) => {
 });
 
 await spawnCat([-10, 1, 10], (cat) => {
+    cat.name = "Njegova Visokost";
     cat.personality = 'cautious';
     cat.type = 'diag';
     cat.minX = -13;
@@ -1038,6 +1147,7 @@ await spawnCat([-10, 1, 10], (cat) => {
 });
 
 await spawnCat([5, 1, 10], (cat) => {
+    cat.name = "Mura";
     cat.playful = true;
     cat.type = 'jump';
     cat.circleCenter = [5, 10];
@@ -1048,6 +1158,7 @@ await spawnCat([5, 1, 10], (cat) => {
 });
 
 await spawnCat([-10, 1, -10], (cat) => {
+    cat.name = "Boyo";
     cat.destructive = true;
     cat.type = 'lineZ';
     cat.minZ = -13;
@@ -1056,6 +1167,7 @@ await spawnCat([-10, 1, -10], (cat) => {
 });
 
 await spawnCat([-10, 1, 5], (cat) => {
+    cat.name = "Karlito";
     cat.type = 'lineX';
     cat.minX = -13;
     cat.maxX = -3;
@@ -1063,6 +1175,7 @@ await spawnCat([-10, 1, 5], (cat) => {
 });
 
 await spawnCat([10, 1, 5], (cat) => {
+    cat.name = "Lilija";
     cat.type = 'diag';
     cat.minX = 3;
     cat.maxX = 13;
@@ -1341,7 +1454,7 @@ function dropHeldCat() {
     heldCat.state = 'placed';
     dropZone.occupied = true;
     setDropZoneColor(dropZone, [0.2, 1, 0.2]);
-    setStatus('Mačka je varno odložena!', [1040, 0.16, 'triangle']);
+    setStatus(heldCat.name + ' je varno odložena!', [1040, 0.16, 'triangle']);
     if (heldCat.partner) heldCat.partner.followHeld = false;
     heldCat = null;
     holdTimeRemaining = 0;
@@ -1779,6 +1892,10 @@ function update(time, dt) {
     }
 
     updateHeldCat();
+
+    // Tablice posodobim tukaj in ne v zanki gibanja, ker ta preskoči mačke,
+    // ki niso proste, in se jim tablica potem ne bi skrila.
+    updateNamePlates(pos);
 
     camT.translation = pos;
 }

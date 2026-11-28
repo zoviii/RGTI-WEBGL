@@ -17,9 +17,13 @@ export class Material {
 
         tint = [0, 0, 0, 0],
         dyeMaskTexture,
+        unlit = false,
+        alphaCutoff = 0,
     } = {}) {
         this.tint = tint;
         this.dyeMaskTexture = dyeMaskTexture;
+        this.unlit = unlit;
+        this.alphaCutoff = alphaCutoff;
         this.baseTexture = baseTexture;
         this.emissionTexture = emissionTexture;
         this.normalTexture = normalTexture;
