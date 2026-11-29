@@ -2451,8 +2451,7 @@ function update(time, dt) {
 
     updateHeldCat();
 
-    // Tablice posodobim tukaj in ne v zanki gibanja, ker ta preskoči mačke,
-    // ki niso proste, in se jim tablica potem ne bi skrila.
+    // posodobi nameplates
     updateNamePlates(pos);
 
     camT.translation = pos;
