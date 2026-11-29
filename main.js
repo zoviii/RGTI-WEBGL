@@ -1715,6 +1715,7 @@ const SHY_HIDING_SPOTS = [
     [9.1, -7],
     [17, 19.8],
     [-17, 20.3],
+    [-20, -11.6],
 ];
 
 // Za preizkušanje: zelena kocka pokaže izbrano skrivališče.
