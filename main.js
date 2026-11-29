@@ -27,7 +27,10 @@ import {
     chooseCatAIState,
     getCatBehavior,
     faceCatToMovement,
+    updateShyCat,
 } from './CatAI.js';
+import { canSeeCat, findCoverSpot } from './Visibility.js';
+import { buildNavGrid } from './Pathfinding.js';
 
 const canvas = document.querySelector('canvas');
 const renderer = new Renderer(canvas);
@@ -88,6 +91,31 @@ statusEl.style.zIndex = '25';
 statusEl.textContent = 'Poišči mačke in hrano.';
 document.body.appendChild(statusEl);
 
+// velik napis na vrhu zaslona za pomembne namige, po nekaj sekundah zbledi
+const bannerEl = document.createElement('div');
+bannerEl.style.position = 'fixed';
+bannerEl.style.left = '50%';
+bannerEl.style.top = '60px';
+bannerEl.style.transform = 'translateX(-50%)';
+bannerEl.style.maxWidth = '90vw';
+bannerEl.style.padding = '14px 28px';
+bannerEl.style.background = 'rgba(0, 0, 0, 0.7)';
+bannerEl.style.border = '2px solid #ffe600';
+bannerEl.style.borderRadius = '8px';
+bannerEl.style.color = 'white';
+bannerEl.style.fontFamily = 'system-ui, sans-serif';
+bannerEl.style.fontSize = '30px';
+bannerEl.style.fontWeight = 'bold';
+bannerEl.style.textAlign = 'center';
+bannerEl.style.textShadow = '0 2px 4px black';
+bannerEl.style.pointerEvents = 'none';
+bannerEl.style.opacity = '0';
+bannerEl.style.transition = 'opacity 0.4s ease';
+bannerEl.style.zIndex = '26';
+document.body.appendChild(bannerEl);
+
+let bannerTimeout = null;
+
 let audioContext = null;
 
 function playSound(frequency, duration = 0.12, type = 'sine') {
@@ -108,6 +136,17 @@ function playSound(frequency, duration = 0.12, type = 'sine') {
 function setStatus(message, sound) {
     statusEl.textContent = message;
     if (sound) playSound(...sound);
+}
+
+function showBanner(message, sound, duration = 4) {
+    bannerEl.textContent = message;
+    bannerEl.style.opacity = '1';
+    if (sound) playSound(...sound);
+
+    clearTimeout(bannerTimeout);
+    bannerTimeout = setTimeout(() => {
+        bannerEl.style.opacity = '0';
+    }, duration * 1000);
 }
 
 // --- START SCREEN ---
@@ -960,14 +999,18 @@ const plateSampler = new Sampler({
 // Ime narišem na navaden 2D canvas, ki ga potem uporabim kot teksturo
 // (copyExternalImageToTexture sprejme canvas direktno). Širino canvasa
 // prilagodim dolžini imena, da daljša imena niso stisnjena.
-function createNameTexture(name) {
+// alert = true doda rdeč "!" za imenom (prestrašena mačka)
+function createNameTexture(name, alert = false) {
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
     const font = 'bold 64px sans-serif';
     const padding = 40;
+    const mark = alert ? ' !' : '';
 
     ctx.font = font;
-    canvas.width = Math.ceil(ctx.measureText(name).width + padding * 2);
+    const nameWidth = ctx.measureText(name).width;
+    const markWidth = ctx.measureText(mark).width;
+    canvas.width = Math.ceil(nameWidth + markWidth + padding * 2);
     canvas.height = 128;
 
     // ob spremembi velikosti canvas pozabi nastavitve, zato font nastavim ponovno
@@ -979,34 +1022,59 @@ function createNameTexture(name) {
     ctx.roundRect(8, 8, canvas.width - 16, canvas.height - 16, 40);
     ctx.fill();
 
-    // ime
-    ctx.fillStyle = '#ffe9b8';
-    ctx.textAlign = 'center';
+    // ime, za njim pa v drugi barvi še "!"
+    ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(name, canvas.width / 2, canvas.height / 2 + 4);
+    ctx.fillStyle = '#ffe9b8';
+    ctx.fillText(name, padding, canvas.height / 2 + 4);
+    if (alert) {
+        ctx.fillStyle = '#ff4a2e';
+        ctx.fillText(mark, padding + nameWidth, canvas.height / 2 + 4);
+    }
 
     return new Texture({ image: canvas, sampler: plateSampler });
 }
 
+function createPlateVariant(name, alert) {
+    const texture = createNameTexture(name, alert);
+    return {
+        material: new Material({
+            baseTexture: texture,
+            unlit: true,        // tablica naj bo vedno enako svetla
+            alphaCutoff: 0.5,   // prozorne vogale zavržem
+        }),
+        width: PLATE_HEIGHT * texture.width / texture.height,
+    };
+}
+
+// Tablica ima dve različici (navadno in z "!"). Renderer si materiale
+// zapomni, zato ne menjam teksture, ampak cel material na primitivu.
 function createNamePlate(name) {
-    const texture = createNameTexture(name);
-    const aspect = texture.width / texture.height;
+    const variants = {
+        normal: createPlateVariant(name, false),
+        alert: createPlateVariant(name, true),
+    };
+
+    const primitive = new Primitive({
+        mesh: plateMesh,
+        material: variants.normal.material,
+    });
 
     const plate = new Entity();
     plate.addComponent(new Transform({
-        scale: [PLATE_HEIGHT * aspect, PLATE_HEIGHT, 1],
+        scale: [variants.normal.width, PLATE_HEIGHT, 1],
     }));
-    plate.addComponent(new Model({
-        primitives: [new Primitive({
-            mesh: plateMesh,
-            material: new Material({
-                baseTexture: texture,
-                unlit: true,        // tablica naj bo vedno enako svetla
-                alphaCutoff: 0.5,   // prozorne vogale zavržem
-            }),
-        })],
-    }));
-    return plate;
+    plate.addComponent(new Model({ primitives: [primitive] }));
+
+    return { plate, primitive, variants };
+}
+
+function setPlateAlert(cat, alert) {
+    const variant = alert ? cat.plateVariants.alert : cat.plateVariants.normal;
+    if (cat.platePrimitive.material === variant.material) return;
+
+    cat.platePrimitive.material = variant.material;
+    cat.plate.getComponentOfType(Transform).scale = [variant.width, PLATE_HEIGHT, 1];
 }
 
 function setPlateVisible(cat, visible) {
@@ -1024,10 +1092,14 @@ function updateNamePlates(cameraPosition) {
 
         const visible = cat.state === 'free'
             && scene.includes(cat.entity)
-            && Math.hypot(dx, dz) < PLATE_MAX_DISTANCE;
+            && Math.hypot(dx, dz) < PLATE_MAX_DISTANCE
+            && canSeeCat(cameraPosition, p, colliders);
 
         setPlateVisible(cat, visible);
         if (!visible) continue;
+
+        // prestrašena mačka, ki beži v skrivališče, ima za imenom "!"
+        setPlateAlert(cat, cat.aiState === 'seekCover');
 
         const t = cat.plate.getComponentOfType(Transform);
         t.translation = [p[0], p[1] + PLATE_OFFSET_Y, p[2]];
@@ -1096,7 +1168,10 @@ async function spawnCat(startPos, setupFn) {
     };
 
     setupFn(cat);
-    cat.plate = createNamePlate(cat.name ?? `Mačka ${cat.id + 1}`);
+    const namePlate = createNamePlate(cat.name ?? `Mačka ${cat.id + 1}`);
+    cat.plate = namePlate.plate;
+    cat.platePrimitive = namePlate.primitive;
+    cat.plateVariants = namePlate.variants;
     cats.push(cat);
 
     totalCats++;
@@ -1104,15 +1179,17 @@ async function spawnCat(startPos, setupFn) {
 }
 
 // Mačke so razporejene po sobah in imajo različne osebnosti.
-await spawnCat([-17, 1, -17], (cat) => {
+await spawnCat([-10, 1, 5], (cat) => {
     cat.name = "Luna";
-    cat.hidden = true;
     cat.personality = 'shy';
+    // skriva se po svoji logiki (updateShyCat)
+    cat.canHide = false;
+    cat.canAttack = false;
     cat.holdTimeLimit = 6;
     cat.type = 'lineX';
-    cat.minX = -19;
-    cat.maxX = -15;
-    cat.speed = 2.0;
+    cat.minX = -13;
+    cat.maxX = -3;
+    cat.speed = 1.7;
 });
 
 await spawnCat([17, 1, 15.2], (cat) => {
@@ -1166,12 +1243,12 @@ await spawnCat([-10, 1, -10], (cat) => {
     cat.speed = 1.5;
 });
 
-await spawnCat([-10, 1, 5], (cat) => {
+await spawnCat([-17, 1, -17], (cat) => {
     cat.name = "Karlito";
     cat.type = 'lineX';
-    cat.minX = -13;
-    cat.maxX = -3;
-    cat.speed = 1.7;
+    cat.minX = -19;
+    cat.maxX = -15;
+    cat.speed = 2.0;
 });
 
 await spawnCat([10, 1, 5], (cat) => {
@@ -1224,6 +1301,9 @@ function tryCollectFood() {
     return false;
 }
 
+const CAT_BODY_BOTTOM = 0.3;
+const CAT_BODY_TOP = 1.7;
+
 function catPositionBlocked(x, z) {
     const catRadius = 0.65;
 
@@ -1232,11 +1312,13 @@ function catPositionBlocked(x, z) {
 
         const wallTransform = collider.transform;
         const wallPosition = wallTransform.translation;
-        const wallHalfSize = collider.halfSize;
+        const wallHalfSize = collider.halfSize ?? wallTransform.scale;
         const overlapsX = Math.abs(x - wallPosition[0]) < wallHalfSize[0] + catRadius;
         const overlapsZ = Math.abs(z - wallPosition[2]) < wallHalfSize[2] + catRadius;
+        const overlapsY = wallPosition[1] - wallHalfSize[1] < CAT_BODY_TOP
+            && wallPosition[1] + wallHalfSize[1] > CAT_BODY_BOTTOM;
 
-        if (overlapsX && overlapsZ) return true;
+        if (overlapsX && overlapsZ && overlapsY) return true;
     }
 
     return false;
@@ -1401,6 +1483,219 @@ function teleportCatIfUnseen(cat, playerPosition, lookDirection, dt) {
     }
 }
 
+// =========================
+//  SRAMEŽLJIVA MAČKA – ZAZNAVANJE IN PREMIK
+// =========================
+// Stanja izbira updateShyCat v CatAI.js, tu se izračuna zaznavanje in premik mačke
+const SHY_VIEW_COS = 0.9;
+const SHY_SEE_DISTANCE = 12;
+const SHY_SEE_DISTANCE_CROUCHED = 6;
+const SHY_REACTION_TIME = 0.3;
+const SHY_REACTION_TIME_CROUCHED = 0.8;
+const SHY_HEAR_DISTANCE = 4.5;
+const SHY_HEAR_DISTANCE_SPRINT = 8;
+const SHY_APPROACH_SPEED = 1.5;
+const SHY_APPROACH_DISTANCE = 9;
+const SHY_RUN_SPEED = 10;
+const SHY_COVER_SEE_DISTANCE = 15;
+
+// Skrivališča sramežljive mačke [x, z]
+const SHY_HIDING_SPOTS = [
+    [-0.9, 0],
+    [-3.1, 0],
+    [-0.9, 16],
+    [-0.9, -16],
+    [9.1, -7],
+    [17, 19.8],
+    [-17, 20.3],
+];
+
+// Za preizkušanje: zelena kocka pokaže izbrano skrivališče.
+const DEBUG_SHY_COVER = false;
+const coverMarker = new Entity();
+coverMarker.addComponent(new Transform({
+    translation: [0, -10, 0],
+    scale: [0.15, 0.15, 0.15],
+}));
+coverMarker.addComponent(createCubeModel(new Material({
+    baseTexture: cubeTexture,
+    baseFactor: [0.2, 1, 0.3, 1],
+})));
+if (DEBUG_SHY_COVER) scene.push(coverMarker);
+
+function perceiveShyCat(cat, eye, lookDirection, isCrouching, isSprinting, dt) {
+    const p = cat.transform.translation;
+    const dx = p[0] - eye[0];
+    const dy = p[1] - eye[1];
+    const dz = p[2] - eye[2];
+    const distance = Math.hypot(dx, dz);
+    const distance3D = Math.hypot(dx, dy, dz) || 1;
+    const visible = canSeeCat(eye, p, colliders);
+
+    // gledanje mačke
+    const lookDot = (dx * lookDirection[0] + dy * lookDirection[1] + dz * lookDirection[2]) / distance3D;
+    const seeDistance = isCrouching ? SHY_SEE_DISTANCE_CROUCHED : SHY_SEE_DISTANCE;
+    const watched = visible && lookDot > SHY_VIEW_COS && distance < seeDistance;
+    cat.shyWatchedTime = watched ? (cat.shyWatchedTime ?? 0) + dt : 0;
+    const reactionTime = isCrouching ? SHY_REACTION_TIME_CROUCHED : SHY_REACTION_TIME;
+
+    // približevanje: razdalja se hitro manjša in mačka igralca vidi
+    const previousDistance = cat.shyPlayerDistance ?? distance;
+    const closingSpeed = (previousDistance - distance) / Math.max(dt, 0.0001);
+    cat.shyPlayerDistance = distance;
+    const approaching = !isCrouching
+        && visible
+        && closingSpeed > SHY_APPROACH_SPEED
+        && distance < SHY_APPROACH_DISTANCE;
+
+    // poslušanje mačke
+    const hearDistance = isSprinting ? SHY_HEAR_DISTANCE_SPRINT : isCrouching ? 0 : SHY_HEAR_DISTANCE;
+    const heard = distance < hearDistance;
+
+    const coverVisible = cat.aiState === 'seekCover'
+        && Math.hypot(cat.coverTarget[0] - eye[0], cat.coverTarget[1] - eye[2]) < SHY_COVER_SEE_DISTANCE
+        && canSeeCat(eye, [cat.coverTarget[0], p[1], cat.coverTarget[1]], colliders);
+
+    // poskus ulova (tryCatchCat) jo prestraši takoj
+    const forced = cat.shyForceSpook === true;
+    cat.shyForceSpook = false;
+
+    return {
+        spooked: forced || cat.shyWatchedTime > reactionTime || approaching || heard,
+        forced,
+        coverVisible,
+    };
+}
+
+// Osnovni vzorci gibanja (lineX, circle ...) mačko vržejo nazaj v svoje območje.
+// Ko se sramežljiva mačka pomiri, območje prestavi tja, kjer je, da ne skoči nazaj na staro mesto.
+function reanchorCatPattern(cat) {
+    const p = cat.transform.translation;
+
+    if (cat.minX !== undefined && cat.maxX !== undefined) {
+        const half = (cat.maxX - cat.minX) / 2;
+        cat.minX = p[0] - half;
+        cat.maxX = p[0] + half;
+    }
+    if (cat.minZ !== undefined && cat.maxZ !== undefined) {
+        const half = (cat.maxZ - cat.minZ) / 2;
+        cat.minZ = p[2] - half;
+        cat.maxZ = p[2] + half;
+    }
+
+    const angle = cat.tParam * (cat.angularSpeed ?? 0);
+    if (cat.center) {
+        cat.center = [p[0] - Math.cos(angle) * cat.radius, p[2] - Math.sin(angle) * cat.radius];
+    }
+    if (cat.circleCenter) {
+        cat.circleCenter = [p[0] - Math.cos(angle) * cat.circleRadius, p[2] - Math.sin(angle) * cat.circleRadius];
+    }
+}
+
+// Mrežo za iskanje poti se gradi največ enkrat na sekundo, ker se predmeti
+// lahko premaknejo (mačke jih prevrnejo), vsak frame pa bi bilo preveč.
+let navGrid = null;
+let navGridTime = -Infinity;
+
+function getNavGrid() {
+    const now = performance.now();
+    if (!navGrid || now - navGridTime > 1000) {
+        navGrid = buildNavGrid(catPositionBlocked, ROOM_HALF_SIZE);
+        navGridTime = now;
+    }
+    return navGrid;
+}
+
+// Vrne true, če je mačko ta frame premaknila sramežljiva logika.
+function updateShyCatFrame(cat, eye, lookDirection, isCrouching, isSprinting, dt) {
+    const shyStates = ['seekCover', 'cowering'];
+    const wasShy = shyStates.includes(cat.aiState);
+
+    // Override sramežjivosti
+    const overridden = catAttractionActive
+        || (laserActive && !(cat.laserIgnoreTime > 0))
+        || cat.angryTime > 0
+        || cat.fleeTime > 0
+        || cat.detourTime > 0;
+
+    if (overridden) {
+        cat.shyPlayerDistance = undefined;
+        if (wasShy && !(cat.detourTime > 0)) {
+            cat.aiState = 'wander';
+            cat.aiTimer = 0;
+            reanchorCatPattern(cat);
+        }
+        return false;
+    }
+
+    const perception = perceiveShyCat(cat, eye, lookDirection, isCrouching, isSprinting, dt);
+    const findCover = (relaxed) => findCoverSpot(SHY_HIDING_SPOTS, cat.transform.translation, eye, colliders, {
+        isBlocked: catPositionBlocked,
+        navGrid: getNavGrid(),
+        maxSeeDistance: SHY_COVER_SEE_DISTANCE,
+        relaxed,
+    });
+
+    const handled = updateShyCat(cat, perception, dt, findCover);
+    if (!handled) {
+        if (wasShy) reanchorCatPattern(cat);
+        return false;
+    }
+
+    cat.aiTimer = Infinity;
+
+    const p = cat.transform.translation;
+    p[1] = cat.baseY;
+
+    if (cat.aiState === 'seekCover') {
+        const path = cat.coverPath;
+        while (path.length > 1 && Math.hypot(path[0][0] - p[0], path[0][1] - p[2]) < 0.3) {
+            path.shift();
+        }
+
+        const previousX = p[0];
+        const previousZ = p[2];
+
+        // Pri veliki hitrosti je korak lahko daljši od odseka do naslednje točke, zato preostanek koraka 
+        // nadaljuje po naslednjem odseku.
+        let remaining = SHY_RUN_SPEED * dt;
+        while (remaining > 0) {
+            const [targetX, targetZ] = path[0];
+            const toX = targetX - p[0];
+            const toZ = targetZ - p[2];
+            const length = Math.hypot(toX, toZ);
+
+            if (length <= remaining) {
+                p[0] = targetX;
+                p[2] = targetZ;
+                remaining -= length;
+                if (path.length === 1) break;
+                path.shift();
+            } else {
+                p[0] += toX / length * remaining;
+                p[2] += toZ / length * remaining;
+                remaining = 0;
+            }
+        }
+
+        keepCatInsideRoom(cat, previousX, previousZ);
+        faceCatToMovement(cat, p[0] - previousX, p[2] - previousZ);
+
+        // med divjim tekom se malo raztegne v smeri gibanja (model gleda v +Z)
+        cat.transform.scale = [1.1, 1.1, 1.4];
+    } else {
+        // čepi v skrivališču, zato malo trepeta
+        const tremble = Math.sin(cat.animationTime * 60) * 0.015;
+        cat.transform.scale = [1.2 + tremble, 1.15, 1.2 - tremble];
+    }
+
+    if (DEBUG_SHY_COVER && cat.coverTarget) {
+        coverMarker.getComponentOfType(Transform).translation = [cat.coverTarget[0], 0.5, cat.coverTarget[1]];
+    }
+
+    return true;
+}
+
 function updateHeldCat() {
     if (!heldCat) return;
 
@@ -1484,6 +1779,7 @@ function tryCatchCat() {
     const camT = camera.getComponentOfType(Transform);
     const p = camT.translation;
     let caughtCat = false;
+    let dodged = false;
 
     for (const cat of cats) {
         if (cat.state !== 'free') continue;
@@ -1494,6 +1790,21 @@ function tryCatchCat() {
         const dz = p[2] - cp[2];
         const distSq = dx * dx + dy * dy + dz * dz;
         const catchRadiusSq = cat.tangledTime > 0 ? 9.0 : 4.0;
+
+        // Sramežljivo mačko ujameš samo, ko jo zvabiš s hrano. Sicer se izmuzne in zbeži v skrivališče.
+        if (distSq < catchRadiusSq && cat.personality === 'shy' && !catAttractionActive) {
+            cat.shyForceSpook = true;
+            dodged = true;
+
+            // ob prvem poskusu igralcu z velikim napisom namignem, da rabi hrano
+            if (!cat.shyHintShown) {
+                cat.shyHintShown = true;
+                showBanner(`${cat.name} se ti je izmuznila iz rok! Zvabi jo s hrano :)`, [300, 0.15, 'square'], 5);
+            } else {
+                setStatus(`${cat.name} sse ti je izmuznila iz rok! Zvabi jo s hrano :)`, [300, 0.15, 'square']);
+            }
+            continue;
+        }
 
         if (distSq < catchRadiusSq) {
             cat.state = 'held';
@@ -1517,10 +1828,12 @@ function tryCatchCat() {
         }
     }
 
-    if (caughtCat) return;
+    if (caughtCat || dodged) return;
 
+    // Sramežljiva mačka se ne razjezi, ker bi jezna prišla k igralcu in bi jo
+    // lahko ujel brez hrane.
     const nearbyCat = cats
-        .filter(cat => cat.state === 'free')
+        .filter(cat => cat.state === 'free' && cat.personality !== 'shy')
         .sort((a, b) => {
             const distanceA = Math.hypot(a.transform.translation[0] - p[0], a.transform.translation[2] - p[2]);
             const distanceB = Math.hypot(b.transform.translation[0] - p[0], b.transform.translation[2] - p[2]);
@@ -1733,12 +2046,19 @@ function update(time, dt) {
             continue;
         }
 
-        teleportCatIfUnseen(cat, pos, lookDirection, dt);
+        if (cat.personality !== 'shy') {
+            teleportCatIfUnseen(cat, pos, lookDirection, dt);
+        }
         if (cat.laserIgnoreTime > 0) cat.laserIgnoreTime -= dt;
         if (cat.angryTime > 0) cat.angryTime -= dt;
         if (cat.attackCooldown > 0) cat.attackCooldown -= dt;
         if (cat.attackTime > 0) cat.attackTime -= dt;
         if (cat.jumpTime > 0) cat.jumpTime -= dt;
+
+        if (cat.personality === 'shy' && updateShyCatFrame(cat, pos, lookDirection, isCrouching, isSprinting, dt)) {
+            continue;
+        }
+
         cat.aiTimer -= dt;
         if (cat.aiTimer <= 0) {
             chooseCatAIState(cat, pos, {

@@ -197,6 +197,85 @@ export function getCatBehavior(cat, playerPosition, laserPosition, {
     return { targetX, targetZ, direction, speed };
 }
 
+// =========================
+//  SRAMEŽLJIVA MAČKA
+// =========================
+// Sramežljiva mačka ima svoja stanja, ki imajo prednost pred navadnimi:
+//   'seekCover' – teče do skrivališča, ki ga igralec ne vidi
+//   'cowering'  – čepi v skrivališču, dokler je igralec nekaj časa ne vidi
+// Na navaden način je skoraj ne moreš ujeti: ne utrudi se, iz kota pobegne,
+// pri poskusu ulova pa se izmuzne (main.js). Ujameš jo lahko samo s hrano,
+// takrat sramežljiva logika ne velja in pride k tebi kot ostale mačke.
+// Funkcija samo izbere stanje, premik naredi main.js.
+const SHY_CALM_TIME = 5;         // koliko časa mora biti nevidna, da se pomiri
+
+// perception: { spooked, coverVisible }
+// findCover(relaxed) vrne { spot, path } ali null.
+export function updateShyCat(cat, perception, dt, findCover) {
+    const runToCover = () => {
+        const cover = findCover(false) ?? findCover(true);
+        if (!cover) {
+            // nikamor ne more, zato počepne, kjer je
+            cat.aiState = 'cowering';
+            cat.shyCalmTime = 0;
+            return true;
+        }
+
+        cat.aiState = 'seekCover';
+        cat.coverTarget = cover.spot;
+        cat.coverPath = cover.path;
+        cat.shyCoverTime = 0;
+        cat.shyReplanTime = 0;
+        return true;
+    };
+
+    if (cat.aiState === 'seekCover') {
+        const p = cat.transform.translation;
+        const distance = Math.hypot(cat.coverTarget[0] - p[0], cat.coverTarget[1] - p[2]);
+        cat.shyCoverTime += dt;
+        cat.shyReplanTime += dt;
+
+        // Med tekom zamenjam cilj, če ga igralec zdaj vidi.
+        // Novo pot iščem največ dvakrat na sekundo.
+        if (perception.coverVisible && cat.shyReplanTime > 0.5) {
+            cat.shyReplanTime = 0;
+            const cover = findCover(false);
+            if (cover) {
+                cat.coverTarget = cover.spot;
+                cat.coverPath = cover.path;
+            }
+        }
+
+        // Če se zatakne za oviro, po nekaj sekundah vseeno počepne, kjer je.
+        if (distance < 0.5 || cat.shyCoverTime > 6) {
+            cat.aiState = 'cowering';
+            cat.shyCalmTime = 0;
+        }
+        return true;
+    }
+
+    if (cat.aiState === 'cowering') {
+        // Novo skrivališče iščem največ nekajkrat na sekundo (če ni nobenega,
+        // bi ga sicer iskala vsak frame). Izmik pri ulovu (forced) takoj.
+        cat.shyReplanTime = (cat.shyReplanTime ?? 0) + dt;
+        if (perception.spooked && (perception.forced || cat.shyReplanTime > 0.3)) {
+            cat.shyReplanTime = 0;
+            return runToCover();
+        }
+
+        cat.shyCalmTime += dt;
+        if (cat.shyCalmTime < SHY_CALM_TIME) return true;
+
+        // pomirila se je, nazaj na navadno vedenje
+        cat.aiState = 'wander';
+        cat.aiTimer = 0;
+        return false;
+    }
+
+    if (perception.spooked) return runToCover();
+    return false;
+}
+
 export function faceCatToMovement(cat, movementX, movementZ) {
     if (Math.hypot(movementX, movementZ) <= 0.001) return;
 
