@@ -413,8 +413,10 @@ const scene = gltfLoader.loadScene(gltfLoader.defaultScene);
 const camera = scene.find(entity => entity.getComponentOfType(Camera));
 const cameraTransform = camera.getComponentOfType(Transform);
 
-const GROUND_HEIGHT = 1.7;
-const CROUCH_HEIGHT = 0.95;
+const GROUND_HEIGHT = 2.5;
+const CROUCH_HEIGHT = 1.3;
+const PLAYER_HEAD_ABOVE_EYES = 0.3;
+const PLAYER_RADIUS = 0.5;
 
 if (cameraTransform) {
     cameraTransform.translation = [-13, GROUND_HEIGHT, 8];
@@ -513,6 +515,16 @@ const floorTexture = new Texture({
     isSRGB: true,
 });
 
+const matImage = await imageLoader.load(
+    new URL('./textures/fluff.jpg', import.meta.url)
+);
+
+const matTexture = new Texture({
+    image: matImage,
+    sampler: floorSampler,
+    isSRGB: true,
+});
+
 // Stene so zdaj ločene od tal, ker je bilo prej vse narejeno z isto
 // osnovno cube teksturo in so sobe izgledale precej prazno.
 const wallImage = await imageLoader.load(
@@ -538,6 +550,70 @@ const dropZoneMaterial = new Material({
     baseTexture: floorTexture,
     baseFactor: [1, 0.55, 0.12, 1],
 });
+
+// =========================
+//  BALKON – MATERIALI
+// =========================
+const grassImage = await imageLoader.load(
+    new URL('./models/floor/grass.png', import.meta.url)
+);
+const grassTexture = new Texture({
+    image: grassImage,
+    sampler: floorSampler,
+    isSRGB: true,
+});
+
+// ploščice za balkon
+const balconyTileImage = await imageLoader.load(
+    new URL('./textures/alusid-tints-bowland-green-herringbone-1294-mm-architextures.jpg', import.meta.url)
+);
+const balconyTileTexture = new Texture({
+    image: balconyTileImage,
+    sampler: floorSampler,
+    isSRGB: true,
+});
+const balconyFloorMaterial = new Material({
+    baseTexture: balconyTileTexture,
+    baseFactor: [1, 1, 1, 1],
+});
+
+// zunanja ograja balkona
+const railingMaterial = new Material({
+    baseTexture: wallTexture,
+    baseFactor: [0.55, 0.38, 0.25, 1],
+});
+
+// zunanja fasada hiše
+const facadeImage = await imageLoader.load(
+    new URL('./textures/facade.jpg', import.meta.url)
+);
+
+const facadeTexture = new Texture({
+    image: facadeImage,
+    sampler: floorSampler,
+    isSRGB: true,
+});
+
+const facadeMaterial = new Material({
+    baseTexture: facadeTexture,
+    baseFactor: [1, 1, 1, 1],
+});
+
+// trava pod hišo
+const groundMaterial = new Material({
+    baseTexture: grassTexture,
+    baseFactor: [1, 1, 1, 1],
+});
+
+const SKY_COLOR = [0.55, 0.75, 0.95, 1];
+renderer.clearColor = SKY_COLOR;
+
+const BALCONY_MAX_X = -2;
+const BALCONY_MAX_Z = -10;
+
+function isOnBalcony(x, z) {
+    return x < BALCONY_MAX_X && z < BALCONY_MAX_Z;
+}
 
 const foodMaterial = new Material({
     baseTexture: cubeTexture,
@@ -699,30 +775,54 @@ for (let x = -ROOM_HALF_SIZE; x < ROOM_HALF_SIZE; x += tileSize) {
             rotation: [0, 0, 0, 1],
             scale: [tileSize / 2, 0.25, tileSize / 2],
         }));
-        tile.addComponent(createCubeModel(floorMaterial));
+        const onBalcony = isOnBalcony(x + halfTile, z + halfTile);
+        tile.addComponent(createCubeModel(onBalcony ? balconyFloorMaterial : floorMaterial));
         scene.push(tile);
     }
 }
 
-const dropZonePositions = [
-    [-10, -10], [-5, -10], [5, -10], [10, -10],
-    [-10, 10], [-5, 10], [5, 10], [10, 10],
-];
 const DROP_ZONE_RADIUS = 1.5;
-const dropZones = dropZonePositions.map(([x, z]) => {
+const FLOOR_TOP = 0.25;
+const TABLE_TOP = 1.4;
+const CHAIR_SEAT = 1.0;
+
+// Polje je lahko tudi na pohištvu. Takrat ima svojo višino (y = vrh pohištva), velikost, da ne visi čez rob
+// in večji doseg, ker igralec ne more stati sredi mize.
+// Polji pri balkonu sta zamaknjeni stran od stene balkona (z = -10), da ne segata vanjo.
+// Prvo je na sedežu stola, rahlo stran od naslonjala, drugo pa na mizici.
+const dropZonePositions = [
+    [-9.9, -8.5, { y: CHAIR_SEAT, halfSize: [0.55, 0.65], reach: 2.3 }],
+    [-5, -8.4], [5, -10], [10, -10],
+    [-10, 10], [-5, 10], [5, 10],
+    [10, 10, { y: TABLE_TOP, halfSize: [1.3, 0.9], reach: 3.2 }],
+];
+const dropZones = dropZonePositions.map(([x, z, options = {}]) => {
+    const {
+        y = null,
+        halfSize = [DROP_ZONE_RADIUS, DROP_ZONE_RADIUS],
+        reach = DROP_ZONE_RADIUS,
+    } = options;
+
     const dropZone = new Entity();
     const material = new Material({
-        baseTexture: floorTexture,
-        baseFactor: [1, 0.55, 0.12, 1],
+        baseTexture: matTexture,
+        baseFactor: [1, 0.5, 1, 0.5],
     });
+
+    // na tleh ostane normalno, na pohištvu je tanka plošča tik nad vrhom
+    const thickness = y === null ? 0.08 : 0.03;
+    const centerY = y === null ? 0.34 : y + thickness;
     dropZone.addComponent(new Transform({
-        translation: [x, 0.34, z],
+        translation: [x, centerY, z],
         rotation: [0, 0, 0, 1],
-        scale: [DROP_ZONE_RADIUS, 0.08, DROP_ZONE_RADIUS],
+        scale: [halfSize[0], thickness, halfSize[1]],
     }));
     dropZone.addComponent(createCubeModel(material));
     scene.push(dropZone);
-    return { position: [x, z], occupied: false, material };
+
+    // kako visoko je mačka
+    const lift = y === null ? 0 : centerY + thickness - FLOOR_TOP;
+    return { position: [x, z], reach, lift, occupied: false, material };
 });
 
 function setDropZoneColor(dropZone, color) {
@@ -787,8 +887,7 @@ addFurniturePart([-17, 1.5, 15], [2, 1, 0.2]);
 addFurniturePart([-19, 1.5, 17], [0.2, 1, 2]);
 addFurniturePart([-15, 1.5, 17], [0.2, 1, 2]);
 
-// Vsaka soba dobi svojo kombinacijo pohištva, da prostor deluje bolj kot
-// najeti dom za mačke in ne samo kot testna kocka.
+// Vsaka soba dobi svojo kombinacijo pohištva, da prostor deluje bolj kot najeti dom za mačke in ne samo kot testna kocka.
 addGLBFurniture(tableModel, [10, 0.55, 10], [1.7, 1.7, 1.7], {
     colliderHalfSize: [2, 0.8, 1.3],
 });
@@ -796,10 +895,10 @@ addGLBFurniture(chairModel, [10, 0, 8.4], [2, 2, 2], {
     colliderHalfSize: [0.8, 1.2, 0.8],
 });
 addGLBFurniture(rugModel, [-10, 0.02, 10], [2.4, 0.35, 2.4]);
-addGLBFurniture(standingLampModel, [-10, 0, -10], [1.5, 1.5, 1.5], {
+addGLBFurniture(standingLampModel, [-12.2, 0, -9.2], [1.5, 1.5, 1.5], {
     colliderHalfSize: [0.7, 2, 0.7],
 });
-addGLBFurniture(tableLampModel, [10, 0.5, -10], [1.8, 1.8, 1.8], {
+addGLBFurniture(tableLampModel, [12.8, FLOOR_TOP, -10.7], [1.8, 1.8, 1.8], {
     colliderHalfSize: [0.8, 1.2, 0.8],
 });
 addGLBFurniture(chairModel, [-10, 0, -8.5], [2, 2, 2], {
@@ -810,24 +909,40 @@ addGLBFurniture(chairModel, [-10, 0, -8.5], [2, 2, 2], {
 // =========================
 //  STROP + STENE
 // =========================
-const ceilingEntity = new Entity();
-ceilingEntity.addComponent(new Transform({
-    translation: [0, ROOM_HEIGHT, 0],
-    rotation: [0, 0, 0, 1],
-    scale: [ROOM_HALF_SIZE, 0.25, ROOM_HALF_SIZE],
-}));
-ceilingEntity.addComponent(createCubeModel(wallFloorMaterial));
-scene.push(ceilingEntity);
+// Blok brez collisiona
+function addDecor(translation, scale, material) {
+    const decor = new Entity();
+    decor.addComponent(new Transform({
+        translation,
+        rotation: [0, 0, 0, 1],
+        scale,
+    }));
+    decor.addComponent(createCubeModel(material));
+    scene.push(decor);
+}
 
-const frontWall = new Entity();
-frontWall.addComponent(new Transform({
-    translation: [0, ROOM_HEIGHT / 2, -ROOM_HALF_SIZE],
-    rotation: [0, 0, 0, 1],
-    scale: [ROOM_HALF_SIZE, ROOM_HEIGHT / 2, 0.5],
-}));
-frontWall.addComponent(createCubeModel(wallFloorMaterial));
-scene.push(frontWall);
-addCollider(frontWall.getComponentOfType(Transform), [ROOM_HALF_SIZE, ROOM_HEIGHT / 2, 0.5], { isWall: true });
+// Nad balkonom ni stropa, zato je strop iz dveh kosov
+const BALCONY_WALL_Z = -10.2;
+const BALCONY_WALL_HALF = 0.2;
+const balconyWallSouth = BALCONY_WALL_Z - BALCONY_WALL_HALF;
+const dividerWest = BALCONY_MAX_X - 0.35;
+
+addDecor(
+    [0, ROOM_HEIGHT, (balconyWallSouth + ROOM_HALF_SIZE + 0.5) / 2],
+    [ROOM_HALF_SIZE + 0.5, 0.25, (ROOM_HALF_SIZE + 0.5 - balconyWallSouth) / 2],
+    wallFloorMaterial,
+);
+addDecor(
+    [(dividerWest + ROOM_HALF_SIZE + 0.5) / 2, ROOM_HEIGHT, (-ROOM_HALF_SIZE - 0.5 + balconyWallSouth) / 2],
+    [(ROOM_HALF_SIZE + 0.5 - dividerWest) / 2, 0.25, (balconyWallSouth + ROOM_HALF_SIZE + 0.5) / 2],
+    wallFloorMaterial,
+);
+
+// Sprednja zunanja stena je polna samo vzhodno od balkona.
+addFurniturePart(
+    [(dividerWest + ROOM_HALF_SIZE + 0.5) / 2, ROOM_HEIGHT / 2, -ROOM_HALF_SIZE],
+    [(ROOM_HALF_SIZE + 0.5 - dividerWest) / 2, ROOM_HEIGHT / 2, 0.5],
+);
 
 const backWall = new Entity();
 backWall.addComponent(new Transform({
@@ -839,15 +954,11 @@ backWall.addComponent(createCubeModel(wallFloorMaterial));
 scene.push(backWall);
 addCollider(backWall.getComponentOfType(Transform), [ROOM_HALF_SIZE, ROOM_HEIGHT / 2, 0.5], { isWall: true });
 
-const leftWall = new Entity();
-leftWall.addComponent(new Transform({
-    translation: [-ROOM_HALF_SIZE, ROOM_HEIGHT / 2, 0],
-    rotation: [0, 0, 0, 1],
-    scale: [0.5, ROOM_HEIGHT / 2, ROOM_HALF_SIZE],
-}));
-leftWall.addComponent(createCubeModel(wallFloorMaterial));
-scene.push(leftWall);
-addCollider(leftWall.getComponentOfType(Transform), [0.5, ROOM_HEIGHT / 2, ROOM_HALF_SIZE], { isWall: true });
+// Leva zunanja stena je polna samo severno od balkona.
+addFurniturePart(
+    [-ROOM_HALF_SIZE, ROOM_HEIGHT / 2, (balconyWallSouth + ROOM_HALF_SIZE + 0.5) / 2],
+    [0.5, ROOM_HEIGHT / 2, (ROOM_HALF_SIZE + 0.5 - balconyWallSouth) / 2],
+);
 
 const rightWall = new Entity();
 rightWall.addComponent(new Transform({
@@ -880,8 +991,103 @@ addDivider([15, ROOM_HEIGHT / 2, -12], [7, ROOM_HEIGHT / 2, 0.35]);
 addDivider([8, ROOM_HEIGHT / 2, 2], [0.35, ROOM_HEIGHT / 2, 2.5]);
 addDivider([8, ROOM_HEIGHT / 2, -7], [0.35, ROOM_HEIGHT / 2, 5]);
 
-// Balkon na jugozahodni strani ima nizko ograjo namesto polne notranje stene.
-addFurniturePart([-12, 0.8, -10.5], [10, 0.8, 0.25], wallFloorMaterial);
+// =========================
+//  BALKON
+// =========================
+// Balkon je jugozahodni vogal hiše. Proti sobi ima steno s širokimi
+// balkonskimi vrati, navzven pa namesto sten ograjo
+
+const BALCONY_DOOR_MIN_X = -8;
+const BALCONY_DOOR_TOP = 6.4;
+addFurniturePart(
+    [(-ROOM_HALF_SIZE - 0.5 + BALCONY_DOOR_MIN_X) / 2, ROOM_HEIGHT / 2, BALCONY_WALL_Z],
+    [(BALCONY_DOOR_MIN_X + ROOM_HALF_SIZE + 0.5) / 2, ROOM_HEIGHT / 2, BALCONY_WALL_HALF],
+);
+
+// zidek nad vrati
+const doorCenterX = (BALCONY_DOOR_MIN_X + dividerWest) / 2;
+const doorHalfX = (dividerWest - BALCONY_DOOR_MIN_X) / 2;
+const lintelHalfY = (ROOM_HEIGHT - BALCONY_DOOR_TOP) / 2;
+addFurniturePart([doorCenterX, BALCONY_DOOR_TOP + lintelHalfY, BALCONY_WALL_Z], [doorHalfX, lintelHalfY, BALCONY_WALL_HALF],);
+
+// stena med vrati in balkonom
+addDivider([BALCONY_MAX_X, ROOM_HEIGHT / 2, -11.2], [0.35, ROOM_HEIGHT / 2, 0.8]);
+
+// Dodana fasada, da se da pobarvat
+const FACADE_DEPTH = 0.02;
+addDecor(
+    [(-ROOM_HALF_SIZE + BALCONY_DOOR_MIN_X) / 2, ROOM_HEIGHT / 2, balconyWallSouth - FACADE_DEPTH],
+    [(BALCONY_DOOR_MIN_X + ROOM_HALF_SIZE) / 2, ROOM_HEIGHT / 2, FACADE_DEPTH],
+    facadeMaterial,
+);
+addDecor(
+    [doorCenterX, BALCONY_DOOR_TOP + lintelHalfY, balconyWallSouth - FACADE_DEPTH],
+    [doorHalfX, lintelHalfY, FACADE_DEPTH],
+    facadeMaterial,
+);
+addDecor(
+    [dividerWest - FACADE_DEPTH, ROOM_HEIGHT / 2, (-ROOM_HALF_SIZE + balconyWallSouth) / 2],
+    [FACADE_DEPTH, ROOM_HEIGHT / 2, (balconyWallSouth + ROOM_HALF_SIZE) / 2],
+    facadeMaterial,
+);
+
+// Ograja, brez colliderja
+const RAILING_TOP = 1.9;
+const RAILING_SPACING = 0.8;
+function addRailing(fromX, fromZ, toX, toZ) {
+    const length = Math.hypot(toX - fromX, toZ - fromZ);
+    const alongX = Math.abs(toX - fromX) > Math.abs(toZ - fromZ);
+    const centerX = (fromX + toX) / 2;
+    const centerZ = (fromZ + toZ) / 2;
+    const railHalf = alongX ? [length / 2, 0.06, 0.1] : [0.1, 0.06, length / 2];
+
+    addDecor([centerX, RAILING_TOP, centerZ], railHalf, railingMaterial);
+    addDecor([centerX, FLOOR_TOP + 0.15, centerZ], railHalf, railingMaterial);
+
+    const count = Math.round(length / RAILING_SPACING);
+    for (let i = 0; i <= count; i++) {
+        const t = i / count;
+        const x = fromX + (toX - fromX) * t;
+        const z = fromZ + (toZ - fromZ) * t;
+        const halfY = (RAILING_TOP - FLOOR_TOP) / 2;
+        addDecor([x, FLOOR_TOP + halfY, z], [0.05, halfY, 0.05], railingMaterial);
+    }
+}
+const railingEdge = -ROOM_HALF_SIZE + 0.1;
+addRailing(railingEdge, railingEdge, dividerWest, railingEdge);         // spredaj
+addRailing(railingEdge, railingEdge, railingEdge, balconyWallSouth);    // levo
+
+// Hiša stoji v nadstropju: pod tlemi je fasada, spodaj pa trava.
+const GROUND_Y = -6;
+const FLOOR_BOTTOM = -0.25;
+addDecor(
+    [0, (GROUND_Y + FLOOR_BOTTOM) / 2, 0],
+    [ROOM_HALF_SIZE + 0.5, (FLOOR_BOTTOM - GROUND_Y) / 2, ROOM_HALF_SIZE + 0.5],
+    facadeMaterial,
+);
+
+// Trava
+const GROUND_SIZE = 160;
+const GROUND_REPEAT = 40;
+const groundMesh = new Mesh({
+    vertices: [
+        new Vertex({ position: [-0.5, 0, -0.5], texcoords: [0, 0], normal: [0, 1, 0] }),
+        new Vertex({ position: [ 0.5, 0, -0.5], texcoords: [GROUND_REPEAT, 0], normal: [0, 1, 0] }),
+        new Vertex({ position: [ 0.5, 0,  0.5], texcoords: [GROUND_REPEAT, GROUND_REPEAT], normal: [0, 1, 0] }),
+        new Vertex({ position: [-0.5, 0,  0.5], texcoords: [0, GROUND_REPEAT], normal: [0, 1, 0] }),
+    ],
+    indices: [0, 2, 1, 0, 3, 2],
+});
+const ground = new Entity();
+ground.addComponent(new Transform({
+    translation: [0, GROUND_Y, 0],
+    rotation: [0, 0, 0, 1],
+    scale: [GROUND_SIZE, 1, GROUND_SIZE],
+}));
+ground.addComponent(new Model({
+    primitives: [new Primitive({ mesh: groundMesh, material: groundMaterial })],
+}));
+scene.push(ground);
 
 // Majhen vhod pri vhodni steni da igri občutek, da igralec res pride v
 // najeto hišo kot mačji nanny, čeprav zaradi enostavnosti ostane brez vrat.
@@ -889,9 +1095,10 @@ const doorMaterial = new Material({
     baseTexture: cubeTexture,
     baseFactor: [0.22, 0.1, 0.06, 1],
 });
-addFurniturePart([0, 3.2, -21.45], [2.2, 3.2, 0.12], doorMaterial);
-addFurniturePart([-2.8, 2.2, -21.35], [0.12, 2.2, 0.12], doorMaterial);
-addFurniturePart([2.8, 2.2, -21.35], [0.12, 2.2, 0.12], doorMaterial);
+
+addFurniturePart([1.5, 3.2, -21.45], [2.2, 3.2, 0.12], doorMaterial);
+addFurniturePart([-1.3, 2.2, -21.35], [0.12, 2.2, 0.12], doorMaterial);
+addFurniturePart([4.3, 2.2, -21.35], [0.12, 2.2, 0.12], doorMaterial);
 
 // =========================
 //  KOLIDERJI MAČK IN SOB
@@ -1234,12 +1441,12 @@ await spawnCat([5, 1, 10], (cat) => {
     cat.tangledTime = 8;
 });
 
-await spawnCat([-10, 1, -10], (cat) => {
+await spawnCat([-5, 1, -12], (cat) => {
     cat.name = "Boyo";
     cat.destructive = true;
     cat.type = 'lineZ';
-    cat.minZ = -13;
-    cat.maxZ = -3;
+    cat.minZ = -15;
+    cat.maxZ = -5;
     cat.speed = 1.5;
 });
 
@@ -1736,13 +1943,13 @@ function dropHeldCat() {
     const [dropX, dropZ] = dropZone.position;
     const dx = camT.translation[0] - dropX;
     const dz = camT.translation[2] - dropZ;
-    if (dx * dx + dz * dz > DROP_ZONE_RADIUS * DROP_ZONE_RADIUS) {
+    if (dx * dx + dz * dz > dropZone.reach * dropZone.reach) {
         setStatus('Mačko odnesi do njenega oranžnega polja.', [220, 0.1, 'sine']);
         return;
     }
 
     heldCat.transform.translation[0] = dropX;
-    heldCat.transform.translation[1] = heldCat.baseY;
+    heldCat.transform.translation[1] = heldCat.baseY + dropZone.lift;
     heldCat.transform.translation[2] = dropZ;
     heldCat.transform.rotation = [...heldCat.originalRotation];
     heldCat.transform.scale = [1.2, 1.2, 1.2];
@@ -1786,9 +1993,11 @@ function tryCatchCat() {
 
         const cp = cat.transform.translation;
         const dx = p[0] - cp[0];
-        const dy = p[1] - cp[1];
         const dz = p[2] - cp[2];
-        const distSq = dx * dx + dy * dy + dz * dz;
+        // Razdaljo merim v tlorisu, ker so oči visoko nad mačko. Višino
+        // preverim posebej, da je ne ujameš s pohištva.
+        if (Math.abs(p[1] - cp[1]) > GROUND_HEIGHT + 0.5) continue;
+        const distSq = dx * dx + dz * dz;
         const catchRadiusSq = cat.tangledTime > 0 ? 9.0 : 4.0;
 
         // Sramežljivo mačko ujameš samo, ko jo zvabiš s hrano. Sicer se izmuzne in zbeži v skrivališče.
@@ -1869,8 +2078,31 @@ window.addEventListener('keydown', (e) => {
 // =========================
 //  UPDATE / RENDER SISTEMI
 // =========================
+// Ali ima igralec dovolj prostora, da vstane? Pod mizo ostane počepnjen, tudi če spusti tipko.
+function hasStandingRoom(eyePosition) {
+    const feetY = eyePosition[1] - CROUCH_HEIGHT;
+    const headY = feetY + GROUND_HEIGHT + PLAYER_HEAD_ABOVE_EYES;
+
+    for (const col of colliders) {
+        if (!col.enabled || !col.isWall) continue;
+
+        const cPos = col.transform.translation;
+        const halfSize = col.halfSize ?? col.transform.scale;
+        if (Math.abs(eyePosition[0] - cPos[0]) >= halfSize[0] + PLAYER_RADIUS) continue;
+        if (Math.abs(eyePosition[2] - cPos[2]) >= halfSize[2] + PLAYER_RADIUS) continue;
+
+        // ovira mora biti nad nogami (ne tista, na kateri stoji) in pod glavo
+        if (cPos[1] - halfSize[1] > feetY && cPos[1] - halfSize[1] < headY) return false;
+    }
+
+    return true;
+}
+
 function update(time, dt) {
-    const isCrouching = firstPersonController.keys['ControlLeft'] || firstPersonController.keys['ControlRight'];
+    const crouchKey = firstPersonController.keys['ControlLeft'] || firstPersonController.keys['ControlRight'];
+    const stuckUnder = firstPersonController.isCrouching
+        && !hasStandingRoom(camera.getComponentOfType(Transform).translation);
+    const isCrouching = crouchKey || stuckUnder;
     const isSprinting = firstPersonController.keys['ShiftLeft'] || firstPersonController.keys['ShiftRight'];
     const angryCatActive = cats.some(cat => cat.angryTime > 0);
     const attackingCatActive = cats.some(cat => cat.attackTime > 0);
@@ -1941,7 +2173,7 @@ function update(time, dt) {
         if (verticalVelocity > 0) verticalVelocity = 0;
     }
 
-    const camRadius = 0.5;
+    const camRadius = PLAYER_RADIUS;
 
     for (const col of colliders) {
         if (!col.enabled) continue;
@@ -1951,18 +2183,19 @@ function update(time, dt) {
         const halfSize = col.halfSize ?? t.scale;
 
         const halfX = halfSize[0] + camRadius;
-        const halfY = halfSize[1] + camRadius;
         const halfZ = halfSize[2] + camRadius;
 
         const minX = cPos[0] - halfX;
         const maxX = cPos[0] + halfX;
-        const minY = cPos[1] - halfY;
-        const maxY = cPos[1] + halfY;
+        const minY = cPos[1] - halfSize[1];
+        const maxY = cPos[1] + halfSize[1];
         const minZ = cPos[2] - halfZ;
         const maxZ = cPos[2] + halfZ;
+        const feetY = pos[1] - playerGroundHeight;
+        const headY = pos[1] + PLAYER_HEAD_ABOVE_EYES;
 
         const insideX = pos[0] > minX && pos[0] < maxX;
-        const insideY = pos[1] > minY && pos[1] < maxY;
+        const insideY = feetY < maxY && headY > minY;
         const insideZ = pos[2] > minZ && pos[2] < maxZ;
 
         if (insideX && insideY && insideZ) {
@@ -1970,8 +2203,12 @@ function update(time, dt) {
             const dx2 = pos[0] - minX;
             const px = Math.min(dx1, dx2);
 
-            const dy1 = maxY - pos[1];
-            const dy2 = pos[1] - minY;
+            // dy1: dvig na vrh ovire, dy2: spust pod oviro. Spusta ne dovolim,
+            // če bi šle noge pod tla (npr. vstajanje pod mizo), takrat raje
+            // potisnem igralca vstran.
+            const dy1 = maxY - feetY;
+            const pushDown = headY - minY;
+            const dy2 = feetY - pushDown >= 0 ? pushDown : Infinity;
             const py = Math.min(dy1, dy2);
 
             const dz1 = maxZ - pos[2];
@@ -1996,12 +2233,12 @@ function update(time, dt) {
                 if (pos[0] > cPos[0]) pos[0] = maxX + EPS;
                 else                  pos[0] = minX - EPS;
             } else if (axis === 'y') {
-                if (pos[1] > cPos[1]) {
-                    pos[1] = maxY + EPS;
+                if (dy1 <= dy2) {
+                    pos[1] += dy1 + EPS;
                     if (verticalVelocity < 0) verticalVelocity = 0;
                     onGroundThisFrame = true;
                 } else {
-                    pos[1] = minY - EPS;
+                    pos[1] -= dy2 + EPS;
                     if (verticalVelocity > 0) verticalVelocity = 0;
                 }
             } else if (axis === 'z') {

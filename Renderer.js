@@ -42,6 +42,8 @@ export class Renderer extends BaseRenderer {
 
     constructor(canvas) {
         super(canvas);
+        // barva ozadja, vidi se samo tam, kjer ni geometrije (nebo nad balkonom)
+        this.clearColor = [1, 1, 1, 1];
     }
 
     async initialize() {
@@ -207,7 +209,7 @@ export class Renderer extends BaseRenderer {
             colorAttachments: [
                 {
                     view: this.context.getCurrentTexture().createView(),
-                    clearValue: [1, 1, 1, 1],
+                    clearValue: this.clearColor,
                     loadOp: 'clear',
                     storeOp: 'store',
                 },
