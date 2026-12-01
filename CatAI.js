@@ -235,8 +235,6 @@ export function updateShyCat(cat, perception, dt, findCover) {
         cat.shyCoverTime += dt;
         cat.shyReplanTime += dt;
 
-        // Med tekom zamenjam cilj, če ga igralec zdaj vidi.
-        // Novo pot iščem največ dvakrat na sekundo.
         if (perception.coverVisible && cat.shyReplanTime > 0.5) {
             cat.shyReplanTime = 0;
             const cover = findCover(false);

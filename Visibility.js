@@ -61,25 +61,24 @@ export function canSeeCat(eye, catPosition, colliders) {
     return hasLineOfSight(eye, body, colliders) || hasLineOfSight(eye, head, colliders);
 }
 
-// Izmed vnaprej izbranih skrivališč izberem tisto, do katerega je pot
+// Izmed vnaprej izbranih skrivališč izberemo tisto, do katerega je pot
 // najkrajša. Preskočim skrivališča, ki so preblizu igralca, ki jih igralec
 // vidi, kjer mačka že je, ali do katerih bi morala teči mimo igralca.
-// Razdaljo merim po poti (navGrid), ne zračno, da mačka ne izbere točke
+// Razdalja se meri po poti (navGrid), ne zračno, da mačka ne izbere točke
 // za steno, do katere ne more priti.
 // Vrne { spot: [x, z], path: [[x, z], ...] } ali null, če ni skrivališča.
 export function findCoverSpot(spots, catPosition, eye, colliders, {
     isBlocked,
     navGrid,
-    minPlayerDistance = 4,  // skrivališče bližje igralcu ni varno
-    maxSeeDistance = 15,    // dlje od tega igralec mačke ne opazi več
-    minMove = 2,            // da mačka ne "zbeži" tja, kjer že je
-    relaxed = false,        // za beg iz kota: dovoli vidna skrivališča in pot mimo igralca
+    minPlayerDistance = 4,
+    maxSeeDistance = 15,
+    minMove = 2,
+    relaxed = false,
 }) {
     // ena Dijkstra iz mačke da razdaljo hoje do vseh skrivališč
     const field = computeDistanceField(navGrid, catPosition[0], catPosition[2], 60);
 
-    // Pot ne sme iti mimo igralca. Če je igralec že čisto blizu, bi se vsaka
-    // pot začela "ob njem", zato mejo prilagodim trenutni razdalji.
+    // Pot ne sme iti mimo igralca
     const catDistanceToPlayer = Math.hypot(catPosition[0] - eye[0], catPosition[2] - eye[2]);
     const passRadius = Math.min(2.5, catDistanceToPlayer - 0.5);
 
