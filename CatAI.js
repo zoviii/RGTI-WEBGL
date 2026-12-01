@@ -253,8 +253,6 @@ export function updateShyCat(cat, perception, dt, findCover) {
     }
 
     if (cat.aiState === 'cowering') {
-        // Novo skrivališče iščem največ nekajkrat na sekundo (če ni nobenega,
-        // bi ga sicer iskala vsak frame). Izmik pri ulovu (forced) takoj.
         cat.shyReplanTime = (cat.shyReplanTime ?? 0) + dt;
         if (perception.spooked && (perception.forced || cat.shyReplanTime > 0.3)) {
             cat.shyReplanTime = 0;
@@ -264,7 +262,7 @@ export function updateShyCat(cat, perception, dt, findCover) {
         cat.shyCalmTime += dt;
         if (cat.shyCalmTime < SHY_CALM_TIME) return true;
 
-        // pomirila se je, nazaj na navadno vedenje
+        // ko se mačka pomiri, gre nazaj na navadno vedenje
         cat.aiState = 'wander';
         cat.aiTimer = 0;
         return false;

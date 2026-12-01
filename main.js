@@ -1060,11 +1060,7 @@ addRailing(railingEdge, railingEdge, railingEdge, balconyWallSouth);    // levo
 // Hiša stoji v nadstropju: pod tlemi je fasada, spodaj pa trava.
 const GROUND_Y = -6;
 const FLOOR_BOTTOM = -0.25;
-addDecor(
-    [0, (GROUND_Y + FLOOR_BOTTOM) / 2, 0],
-    [ROOM_HALF_SIZE + 0.5, (FLOOR_BOTTOM - GROUND_Y) / 2, ROOM_HALF_SIZE + 0.5],
-    facadeMaterial,
-);
+addDecor([0, (GROUND_Y + FLOOR_BOTTOM) / 2, 0], [ROOM_HALF_SIZE + 0.5, (FLOOR_BOTTOM - GROUND_Y) / 2, ROOM_HALF_SIZE + 0.5],facadeMaterial,);
 
 // Trava
 const GROUND_SIZE = 160;
