@@ -52,7 +52,7 @@ counterEl.style.color = 'white';
 counterEl.style.fontFamily = 'system-ui, sans-serif';
 counterEl.style.fontSize = '14px';
 counterEl.style.zIndex = '20';
-counterEl.innerText = 'Cats: 0 / 0';
+counterEl.innerText = 'Mačke: 0 / 0';
 document.body.appendChild(counterEl);
 
 const mapCanvas = document.createElement('canvas');
@@ -304,27 +304,27 @@ introPanel.className = 'cat-intro-panel';
 
 const introKicker = document.createElement('p');
 introKicker.className = 'cat-intro-kicker';
-introKicker.textContent = 'Night shift // Front Yard';
+introKicker.textContent = 'Nočna izmena // Sprednje dvorišče';
 
 const startTitle = document.createElement('h1');
 startTitle.className = 'cat-intro-title';
-startTitle.textContent = 'Cat Catcher';
+startTitle.textContent = 'Lovilec mačk';
 
 const startSubtitle = document.createElement('p');
 startSubtitle.className = 'cat-intro-subtitle';
-startSubtitle.textContent = 'Your first night as a cat nanny starts outside. Find the key and make it into the house.';
+startSubtitle.textContent = 'Tvoja prva noč varuha mačk se začne zunaj. Poišči ključ in vstopi v hišo.';
 
 const mission = document.createElement('p');
 mission.className = 'cat-intro-mission';
-mission.textContent = 'TUTORIAL  /  Find the key, meet Piko, and unlock the front door.';
+mission.textContent = 'UVODNA NALOGA  /  Poišči ključ, spoznaj Pika in odkleni vhodna vrata.';
 
 const features = document.createElement('div');
 features.className = 'cat-intro-features';
 
 for (const [title, description] of [
-    ['Search', 'Check under the table, behind the wardrobe and inside the box.'],
-    ['Stay sharp', 'Cats dodge, teleport, knock things over and sometimes fight back.'],
-    ['Move fast', 'You have 10 seconds to carry a caught cat to its glowing target.'],
+    ['Preišči okolico', 'Poglej pod mizo, za omaro in v škatlo.'],
+    ['Bodi pozoren', 'Mačke se izmikajo, teleportirajo, prevrnejo predmete in včasih napadejo.'],
+    ['Hitro ukrepaj', 'Ujeto mačko v 10 sekundah odnesi do njenega svetlečega označenega mesta.'],
 ]) {
     const feature = document.createElement('div');
     feature.className = 'cat-intro-feature';
@@ -338,27 +338,27 @@ for (const [title, description] of [
 
 const controls = document.createElement('div');
 controls.className = 'cat-intro-controls';
-controls.innerHTML = '<span><b class="cat-intro-key">WASD</b> move</span><span><b class="cat-intro-key">SHIFT</b> sprint</span><span><b class="cat-intro-key">CTRL</b> crouch</span><span><b class="cat-intro-key">E</b> interact</span><span><b class="cat-intro-key">L</b> laser</span><span><b class="cat-intro-key">SPACE</b> jump</span>';
+controls.innerHTML = '<span><b class="cat-intro-key">WASD</b> premikanje</span><span><b class="cat-intro-key">SHIFT</b> tek</span><span><b class="cat-intro-key">CTRL</b> počep</span><span><b class="cat-intro-key">E</b> uporaba</span><span><b class="cat-intro-key">L</b> laserski kazalec</span><span><b class="cat-intro-key">SPACE</b> skok</span>';
 
 const settings = document.createElement('div');
 settings.className = 'cat-intro-settings';
 
 const sensitivityLabel = document.createElement('label');
 const sensitivityText = document.createElement('span');
-sensitivityText.textContent = 'Mouse sensitivity';
+sensitivityText.textContent = 'Občutljivost miške';
 const sensitivityInput = document.createElement('input');
 sensitivityInput.type = 'range';
 sensitivityInput.min = '0.0005';
 sensitivityInput.max = '0.006';
 sensitivityInput.step = '0.0001';
 sensitivityInput.value = '0.002';
-sensitivityInput.setAttribute('aria-label', 'Mouse sensitivity');
+sensitivityInput.setAttribute('aria-label', 'Občutljivost miške');
 sensitivityLabel.append(sensitivityText, sensitivityInput);
 settings.appendChild(sensitivityLabel);
 
 const startButton = document.createElement('button');
 startButton.className = 'cat-intro-button';
-startButton.textContent = 'Start game';
+startButton.textContent = 'Začni igro';
 
 introPanel.append(introKicker, startTitle, startSubtitle, mission, features, controls, settings, startButton);
 startOverlay.appendChild(introPanel);
@@ -386,7 +386,7 @@ endText.textContent = 'Ujel si vse mačke.';
 endText.style.marginBottom = '20px';
 
 const restartButton = document.createElement('button');
-restartButton.textContent = 'Play again';
+restartButton.textContent = 'Igraj znova';
 restartButton.style.padding = '10px 22px';
 restartButton.style.fontSize = '16px';
 restartButton.style.cursor = 'pointer';
@@ -422,7 +422,7 @@ let houseUnlocked = false;
 let houseCatsSpawned = false;
 
 function updateCounter() {
-    counterEl.innerText = `Cats: ${caughtCats} / ${totalCats}`;
+    counterEl.innerText = `Mačke: ${caughtCats} / ${totalCats}`;
 }
 
 // =========================
@@ -864,7 +864,7 @@ function drawMinimap() {
 
     if (mapType === 'frontyard') {
         const bounds = FRONT_YARD;
-        mapContext.fillText('FRONTYARD', 20, 26);
+        mapContext.fillText('SPREDNJE DVORIŠČE', 20, 26);
         drawMapRect(bounds, area, bounds.minX, bounds.maxX, bounds.minZ, bounds.maxZ, '#456b38', '#d2bd8c');
         drawMapRect(bounds, area, bounds.minX, bounds.maxX, FRONT_DOOR_Z - 2, FRONT_DOOR_Z, '#665141', '#d5c7a6');
         drawMapLabel(bounds, area, 'HIŠA', FRONT_DOOR_X, FRONT_DOOR_Z - 1);
@@ -910,7 +910,7 @@ function drawMinimap() {
         drawPlayerMarker(bounds, area, position);
     } else {
         const bounds = BACK_YARD;
-        mapContext.fillText('BACKYARD', 20, 26);
+        mapContext.fillText('ZADNJE DVORIŠČE', 20, 26);
         drawMapRect(bounds, area, bounds.minX, bounds.maxX, bounds.minZ, bounds.maxZ, '#456b38', '#d2bd8c');
         drawMapRect(bounds, area, 6, 14, 38, 43, '#9b8662', '#e3d2b2');
         drawMapRect(bounds, area, 15, 21, 30, 36, '#397b9a', '#b9dbe8');
