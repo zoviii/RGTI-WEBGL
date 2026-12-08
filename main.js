@@ -55,6 +55,24 @@ counterEl.style.zIndex = '20';
 counterEl.innerText = 'Cats: 0 / 0';
 document.body.appendChild(counterEl);
 
+const mapCanvas = document.createElement('canvas');
+mapCanvas.width = 320;
+mapCanvas.height = 240;
+mapCanvas.style.position = 'fixed';
+mapCanvas.style.top = '12px';
+mapCanvas.style.right = '12px';
+mapCanvas.style.width = 'min(260px, 42vw)';
+mapCanvas.style.height = 'auto';
+mapCanvas.style.border = '1px solid rgba(255,255,255,0.6)';
+mapCanvas.style.borderRadius = '8px';
+mapCanvas.style.background = 'rgba(0,0,0,0.78)';
+mapCanvas.style.zIndex = '20';
+mapCanvas.style.pointerEvents = 'none';
+mapCanvas.style.display = 'none';
+mapCanvas.setAttribute('aria-label', 'Zemljevid trenutnega območja');
+document.body.appendChild(mapCanvas);
+const mapContext = mapCanvas.getContext('2d');
+
 const holdTimerEl = document.createElement('div');
 holdTimerEl.style.position = 'fixed';
 holdTimerEl.style.top = '14px';
@@ -88,7 +106,7 @@ statusEl.style.fontFamily = 'system-ui, sans-serif';
 statusEl.style.fontSize = '15px';
 statusEl.style.textAlign = 'center';
 statusEl.style.zIndex = '25';
-statusEl.textContent = 'Poišči mačke in hrano.';
+statusEl.textContent = 'Poišči ključ v dvorišču. Pritisni E, da ga pobereš.';
 document.body.appendChild(statusEl);
 
 // velik napis na vrhu zaslona za pomembne namige, po nekaj sekundah zbledi
@@ -286,7 +304,7 @@ introPanel.className = 'cat-intro-panel';
 
 const introKicker = document.createElement('p');
 introKicker.className = 'cat-intro-kicker';
-introKicker.textContent = 'Night shift // Room 04';
+introKicker.textContent = 'Night shift // Front Yard';
 
 const startTitle = document.createElement('h1');
 startTitle.className = 'cat-intro-title';
@@ -294,11 +312,11 @@ startTitle.textContent = 'Cat Catcher';
 
 const startSubtitle = document.createElement('p');
 startSubtitle.className = 'cat-intro-subtitle';
-startSubtitle.textContent = 'The house is quiet. The cats are not. Find them before they turn the rooms upside down.';
+startSubtitle.textContent = 'Your first night as a cat nanny starts outside. Find the key and make it into the house.';
 
 const mission = document.createElement('p');
 mission.className = 'cat-intro-mission';
-mission.textContent = 'MISSION 01  /  Find the food. Lure a cat. Carry it to the matching orange spot.';
+mission.textContent = 'TUTORIAL  /  Find the key, meet Piko, and unlock the front door.';
 
 const features = document.createElement('div');
 features.className = 'cat-intro-features';
@@ -385,7 +403,8 @@ startButton.addEventListener('click', () => {
     gameState = 'playing';
     startOverlay.style.display = 'none';
     audioContext = new (window.AudioContext || window.webkitAudioContext)();
-    setStatus('Poišči rumeno hrano ali skrito mačko.');
+    setStatus('Poišči ključ v dvorišču. Pritisni E, da ga pobereš.');
+    showBanner('Najprej poišči ključ za vhodna vrata.', [660, 0.16, 'triangle'], 5);
 });
 
 restartButton.addEventListener('click', () => {
@@ -398,6 +417,9 @@ restartButton.addEventListener('click', () => {
 // =========================
 let totalCats = 0;
 let caughtCats = 0;
+let hasFrontDoorKey = false;
+let houseUnlocked = false;
+let houseCatsSpawned = false;
 
 function updateCounter() {
     counterEl.innerText = `Cats: ${caughtCats} / ${totalCats}`;
@@ -417,15 +439,24 @@ const GROUND_HEIGHT = 2.5;
 const CROUCH_HEIGHT = 1.3;
 const PLAYER_HEAD_ABOVE_EYES = 0.3;
 const PLAYER_RADIUS = 0.5;
-
+const FRONT_DOOR_X = 15;
+const FRONT_DOOR_Z = -22;
+const FRONT_DOOR_MIN_X = 12.2;
+const FRONT_DOOR_MAX_X = 17.8;
+const FRONT_YARD = {
+    minX: 4,
+    maxX: 26,
+    minZ: -44,
+    maxZ: FRONT_DOOR_Z,
+};
 if (cameraTransform) {
-    cameraTransform.translation = [-13, GROUND_HEIGHT, 8];
+    cameraTransform.translation = [FRONT_DOOR_X, GROUND_HEIGHT, -38];
     cameraTransform.rotation = [0, 0, 0, 1];
 }
 
 const firstPersonController = new FirstPersonController(camera, canvas, {
     pitch: 0,
-    yaw: 0,
+    yaw: Math.PI,
     maxSpeed: 5,
     acceleration: 20,
     braking: 24,
@@ -450,6 +481,30 @@ const ROOM_HALF_SIZE = 22;
 const ROOM_HEIGHT = 8;
 const ROOM_DIVIDER = 0;
 const colliders = [];
+const BACK_DOOR_X = 15;
+const BACK_DOOR_Z = ROOM_HALF_SIZE;
+const BACK_DOOR_MIN_X = 12.2;
+const BACK_DOOR_MAX_X = 17.8;
+const BACK_YARD = {
+    minX: 4,
+    maxX: 26,
+    minZ: BACK_DOOR_Z,
+    maxZ: 44,
+};
+const CELLAR = {
+    minX: 8,
+    maxX: ROOM_HALF_SIZE,
+    minZ: -4,
+    maxZ: ROOM_HALF_SIZE,
+    floorY: -5.5,
+    ceilingY: -0.25,
+};
+const CELLAR_STAIRS = {
+    minX: 14,
+    maxX: 18,
+    minZ: CELLAR.minZ,
+    maxZ: 14,
+};
 
 light.addComponent(new Transform({
     translation: [0, ROOM_HEIGHT - 1, 0],
@@ -659,6 +714,16 @@ const boxMaterial = new Material({
     baseFactor: [0.58, 0.29, 0.1, 1],
 });
 
+const sofaMaterial = new Material({
+    baseTexture: cubeTexture,
+    baseFactor: [0.36, 0.17, 0.12, 1],
+});
+
+const bedMaterial = new Material({
+    baseTexture: cubeTexture,
+    baseFactor: [0.82, 0.76, 0.62, 1],
+});
+
 const interactiveProps = [];
 
 // Predmete hranim posebej, ker jih lahko mačke prevrnejo, igralec pa pospravi.
@@ -689,10 +754,10 @@ function addInteractiveProp(name, position, scale, material = propMaterial) {
     });
 }
 
-addInteractiveProp('vaza', [6, 0.8, 18], [0.6, 0.8, 0.6]);
-addInteractiveProp('svetilka', [-6, 1.2, -18], [0.45, 1.2, 0.45]);
-addInteractiveProp('skatla', [18, 0.7, -6], [1.2, 0.7, 1.2], boxMaterial);
-addInteractiveProp('nova skatla', [14, 0.45, 17], [0.8, 0.45, 0.8], boxMaterial);
+addInteractiveProp('vaza', [6, 0.8, -16], [0.6, 0.8, 0.6]);
+addInteractiveProp('svetilka', [-5, 1.2, 7], [0.45, 1.2, 0.45]);
+addInteractiveProp('skatla', [20, 0.7, -16], [1.2, 0.7, 1.2], boxMaterial);
+addInteractiveProp('nova skatla', [-19, 0.45, 16], [0.8, 0.45, 0.8], boxMaterial);
 
 const laserMaterial = new Material({
     baseTexture: cubeTexture,
@@ -710,7 +775,7 @@ scene.push(laserPoint);
 let laserActive = false;
 
 const foodPositions = [
-    [-17, -17], [17, -17], [-17, 17], [17, 17],
+    [-16, 1], [5, -17], [-16, 18], [5, 18],
 ];
 
 const foodItems = [];
@@ -734,6 +799,138 @@ let verticalVelocity = 0;
 let isGrounded = true;
 let isChargingJump = false;
 let jumpCharge = 0;
+let playerLevel = 'main';
+
+function mapPoint(bounds, area, x, z) {
+    return [
+        area.x + (x - bounds.minX) / (bounds.maxX - bounds.minX) * area.width,
+        area.y + (z - bounds.minZ) / (bounds.maxZ - bounds.minZ) * area.height,
+    ];
+}
+
+function drawMapRect(bounds, area, minX, maxX, minZ, maxZ, fill, stroke = null) {
+    const [left, top] = mapPoint(bounds, area, minX, minZ);
+    const [right, bottom] = mapPoint(bounds, area, maxX, maxZ);
+    mapContext.fillStyle = fill;
+    mapContext.fillRect(left, top, right - left, bottom - top);
+    if (stroke) {
+        mapContext.strokeStyle = stroke;
+        mapContext.lineWidth = 1.5;
+        mapContext.strokeRect(left, top, right - left, bottom - top);
+    }
+}
+
+function drawMapLabel(bounds, area, text, x, z) {
+    const [mapX, mapY] = mapPoint(bounds, area, x, z);
+    mapContext.fillStyle = 'rgba(255,255,255,0.9)';
+    mapContext.font = '10px system-ui, sans-serif';
+    mapContext.textAlign = 'center';
+    mapContext.textBaseline = 'middle';
+    mapContext.fillText(text, mapX, mapY);
+}
+
+function drawPlayerMarker(bounds, area, position) {
+    const [x, y] = mapPoint(bounds, area, position[0], position[2]);
+    mapContext.beginPath();
+    mapContext.arc(x, y, 5, 0, Math.PI * 2);
+    mapContext.fillStyle = '#ff5757';
+    mapContext.fill();
+    mapContext.lineWidth = 2;
+    mapContext.strokeStyle = 'white';
+    mapContext.stroke();
+}
+
+function drawMinimap() {
+    mapCanvas.style.display = gameState === 'playing' ? 'block' : 'none';
+    if (gameState !== 'playing') return;
+
+    const position = cameraTransform.translation;
+    const area = { x: 22, y: 48, width: 276, height: 164 };
+    const mapType = playerLevel === 'stairs' || playerLevel === 'cellar'
+        ? 'cellar'
+        : position[2] < FRONT_DOOR_Z
+            ? 'frontyard'
+            : position[2] > BACK_DOOR_Z
+                ? 'backyard'
+                : 'house';
+
+    mapContext.clearRect(0, 0, mapCanvas.width, mapCanvas.height);
+    mapContext.fillStyle = 'rgba(18,22,25,0.94)';
+    mapContext.fillRect(0, 0, mapCanvas.width, mapCanvas.height);
+    mapContext.fillStyle = '#fff';
+    mapContext.font = 'bold 14px system-ui, sans-serif';
+    mapContext.textAlign = 'left';
+    mapContext.textBaseline = 'middle';
+
+    if (mapType === 'frontyard') {
+        const bounds = FRONT_YARD;
+        mapContext.fillText('FRONTYARD', 20, 26);
+        drawMapRect(bounds, area, bounds.minX, bounds.maxX, bounds.minZ, bounds.maxZ, '#456b38', '#d2bd8c');
+        drawMapRect(bounds, area, bounds.minX, bounds.maxX, FRONT_DOOR_Z - 2, FRONT_DOOR_Z, '#665141', '#d5c7a6');
+        drawMapLabel(bounds, area, 'HIŠA', FRONT_DOOR_X, FRONT_DOOR_Z - 1);
+        const [keyX, keyY] = mapPoint(bounds, area, keyPosition[0], keyPosition[2]);
+        mapContext.beginPath();
+        mapContext.arc(keyX, keyY, 4, 0, Math.PI * 2);
+        mapContext.fillStyle = '#ffd43b';
+        mapContext.fill();
+        drawMapLabel(bounds, area, 'KLJUČ', keyPosition[0], keyPosition[2] + 2.2);
+        drawPlayerMarker(bounds, area, position);
+    } else if (mapType === 'house') {
+        const bounds = { minX: -ROOM_HALF_SIZE, maxX: ROOM_HALF_SIZE, minZ: -ROOM_HALF_SIZE, maxZ: ROOM_HALF_SIZE };
+        mapContext.fillText('HIŠA · ZGORNJE NADSTROPJE', 20, 26);
+        drawMapRect(bounds, area, -22, -2, -22, 22, '#796650', '#d8c5a5');
+        drawMapRect(bounds, area, -2, 10, -22, 0, '#9c8058', '#d8c5a5');
+        drawMapRect(bounds, area, -2, 10, 0, 22, '#80634c', '#d8c5a5');
+        drawMapRect(bounds, area, 10, 22, -22, 22, '#5e5145', '#d8c5a5');
+        drawMapRect(bounds, area, 14, 18, -4, 14, '#b48b55', '#f0d7a4');
+        drawMapLabel(bounds, area, 'DNEVNA', -12, 0);
+        drawMapLabel(bounds, area, 'KUHINJA', 4, -12);
+        drawMapLabel(bounds, area, 'SPALNICA', 4, 6);
+        drawMapLabel(bounds, area, 'HODNIK', 16, -14);
+        drawMapLabel(bounds, area, 'KLET', 16, 5);
+        drawMapRect(bounds, area, 13.2, 16.8, -22, -21.2, '#4e9a66');
+        drawMapRect(bounds, area, 13.2, 16.8, 21.2, 22, '#4e9a66');
+        drawPlayerMarker(bounds, area, position);
+    } else if (mapType === 'cellar') {
+        const bounds = CELLAR;
+        mapContext.fillText('KLET', 20, 26);
+        drawMapRect(bounds, area, bounds.minX, bounds.maxX, bounds.minZ, bounds.maxZ, '#554333', '#d2bd8c');
+        drawMapRect(bounds, area, CELLAR_STAIRS.minX, CELLAR_STAIRS.maxX, CELLAR_STAIRS.minZ, CELLAR_STAIRS.maxZ, '#a78b63', '#efdbb5');
+        for (let z = CELLAR_STAIRS.minZ + 1; z < CELLAR_STAIRS.maxZ; z += 2) {
+            const [left, y] = mapPoint(bounds, area, CELLAR_STAIRS.minX, z);
+            const [right] = mapPoint(bounds, area, CELLAR_STAIRS.maxX, z);
+            mapContext.beginPath();
+            mapContext.moveTo(left, y);
+            mapContext.lineTo(right, y);
+            mapContext.strokeStyle = 'rgba(40,25,15,0.7)';
+            mapContext.stroke();
+        }
+        drawMapLabel(bounds, area, 'STOPNICE', 16, 4);
+        drawMapLabel(bounds, area, 'KLET', 11, 18);
+        drawPlayerMarker(bounds, area, position);
+    } else {
+        const bounds = BACK_YARD;
+        mapContext.fillText('BACKYARD', 20, 26);
+        drawMapRect(bounds, area, bounds.minX, bounds.maxX, bounds.minZ, bounds.maxZ, '#456b38', '#d2bd8c');
+        drawMapRect(bounds, area, 6, 14, 38, 43, '#9b8662', '#e3d2b2');
+        drawMapRect(bounds, area, 15, 21, 30, 36, '#397b9a', '#b9dbe8');
+        drawMapRect(bounds, area, bounds.minX, bounds.maxX, BACK_DOOR_Z, BACK_DOOR_Z + 1, '#665141', '#d5c7a6');
+        drawMapLabel(bounds, area, 'TERASA', 10, 40);
+        drawMapLabel(bounds, area, 'RIBNIK', 18, 33);
+        const [treeX, treeY] = mapPoint(bounds, area, 8, 28);
+        mapContext.beginPath();
+        mapContext.arc(treeX, treeY, 8, 0, Math.PI * 2);
+        mapContext.fillStyle = '#24552f';
+        mapContext.fill();
+        drawMapLabel(bounds, area, 'HIŠA', BACK_DOOR_X, BACK_DOOR_Z + 2);
+        drawPlayerMarker(bounds, area, position);
+    }
+
+    mapContext.fillStyle = '#fff';
+    mapContext.font = '10px system-ui, sans-serif';
+    mapContext.textAlign = 'right';
+    mapContext.fillText('● ti si tukaj', 298, 228);
+}
 
 const GRAVITY = -20;
 const MAX_JUMP_CHARGE = 0.6;
@@ -769,14 +966,47 @@ const halfTile = tileSize / 2;
 
 for (let x = -ROOM_HALF_SIZE; x < ROOM_HALF_SIZE; x += tileSize) {
     for (let z = -ROOM_HALF_SIZE; z < ROOM_HALF_SIZE; z += tileSize) {
+        const tileX = x + halfTile;
+        const tileZ = z + halfTile;
+        if (tileX >= CELLAR_STAIRS.minX && tileX < CELLAR_STAIRS.maxX
+            && tileZ >= CELLAR_STAIRS.minZ && tileZ < CELLAR_STAIRS.maxZ) {
+            continue;
+        }
+
+        const tile = new Entity();
+        tile.addComponent(new Transform({
+            translation: [tileX, 0, tileZ],
+            rotation: [0, 0, 0, 1],
+            scale: [tileSize / 2, 0.25, tileSize / 2],
+        }));
+        const onBalcony = isOnBalcony(tileX, tileZ);
+        tile.addComponent(createCubeModel(onBalcony ? balconyFloorMaterial : floorMaterial));
+        scene.push(tile);
+    }
+}
+
+for (let x = FRONT_YARD.minX; x < FRONT_YARD.maxX; x += tileSize) {
+    for (let z = FRONT_YARD.minZ; z < FRONT_YARD.maxZ; z += tileSize) {
         const tile = new Entity();
         tile.addComponent(new Transform({
             translation: [x + halfTile, 0, z + halfTile],
             rotation: [0, 0, 0, 1],
-            scale: [tileSize / 2, 0.25, tileSize / 2],
+            scale: [halfTile, 0.25, halfTile],
         }));
-        const onBalcony = isOnBalcony(x + halfTile, z + halfTile);
-        tile.addComponent(createCubeModel(onBalcony ? balconyFloorMaterial : floorMaterial));
+        tile.addComponent(createCubeModel(groundMaterial));
+        scene.push(tile);
+    }
+}
+
+for (let x = BACK_YARD.minX; x < BACK_YARD.maxX; x += tileSize) {
+    for (let z = BACK_YARD.minZ; z < BACK_YARD.maxZ; z += tileSize) {
+        const tile = new Entity();
+        tile.addComponent(new Transform({
+            translation: [x + halfTile, 0, z + halfTile],
+            rotation: [0, 0, 0, 1],
+            scale: [halfTile, 0.25, halfTile],
+        }));
+        tile.addComponent(createCubeModel(groundMaterial));
         scene.push(tile);
     }
 }
@@ -784,17 +1014,16 @@ for (let x = -ROOM_HALF_SIZE; x < ROOM_HALF_SIZE; x += tileSize) {
 const DROP_ZONE_RADIUS = 1.5;
 const FLOOR_TOP = 0.25;
 const TABLE_TOP = 1.4;
-const CHAIR_SEAT = 1.0;
+const BED_TOP = 1.1;
 
-// Polje je lahko tudi na pohištvu. Takrat ima svojo višino (y = vrh pohištva), velikost, da ne visi čez rob
-// in večji doseg, ker igralec ne more stati sredi mize.
-// Polji pri balkonu sta zamaknjeni stran od stene balkona (z = -10), da ne segata vanjo.
-// Prvo je na sedežu stola, rahlo stran od naslonjala, drugo pa na mizici.
+// Prvo odlagalno polje je na dvorišču za Pika; ostala so v hiši.
+// Polja na pohištvu imajo svojo višino in manjšo velikost, da ne visijo čez rob.
 const dropZonePositions = [
-    [-9.9, -8.5, { y: CHAIR_SEAT, halfSize: [0.55, 0.65], reach: 2.3 }],
-    [-5, -8.4], [5, -10], [10, -10],
-    [-10, 10], [-5, 10], [5, 10],
-    [10, 10, { y: TABLE_TOP, halfSize: [1.3, 0.9], reach: 3.2 }],
+    [FRONT_DOOR_X, -40],
+    [4, 10, { y: BED_TOP, halfSize: [1.4, 1.8], reach: 3.2 }],
+    [19, -15], [-16, 15], [-8, 8],
+    [4, 15], [4, -11, { y: TABLE_TOP, halfSize: [1.3, 0.9], reach: 3.2 }],
+    [-15, -3], [20, 17],
 ];
 const dropZones = dropZonePositions.map(([x, z, options = {}]) => {
     const {
@@ -830,12 +1059,14 @@ function setDropZoneColor(dropZone, color) {
 }
 
 function addCollider(transform, halfSize, options = {}) {
-    colliders.push({
+    const collider = {
         transform,
         halfSize,
         enabled: true,
         ...options,
-    });
+    };
+    colliders.push(collider);
+    return collider;
 }
 
 function addFurniturePart(translation, scale, material = wallFloorMaterial) {
@@ -848,7 +1079,8 @@ function addFurniturePart(translation, scale, material = wallFloorMaterial) {
     furniture.addComponent(transform);
     furniture.addComponent(createCubeModel(material));
     scene.push(furniture);
-    addCollider(transform, scale, { isWall: true });
+    const collider = addCollider(transform, scale, { isWall: true });
+    return { entity: furniture, transform, collider };
 }
 
 function addGLBFurniture(model, translation, scale, {
@@ -872,39 +1104,32 @@ function addGLBFurniture(model, translation, scale, {
     return furniture;
 }
 
-// To so skrivališča, kjer se mačke lahko skrijejo pred igralcem.
-addFurniturePart([-17, 3, -17], [3, 0.3, 2]);
-for (const [x, z] of [[-19.5, -17], [-14.5, -17], [-17, -18.5], [-17, -15.5]]) {
-    addFurniturePart([x, 1.5, z], [0.3, 1.5, 0.3]);
-}
+// Dnevna soba na levi: sedežna garnitura, preproga in praskalnik.
+addFurniturePart([-14, 0.65, 10], [3.2, 0.45, 1.2], sofaMaterial);
+addFurniturePart([-14, 1.35, 11], [3.2, 0.75, 0.25], sofaMaterial);
+addFurniturePart([-17.1, 1, 10], [0.35, 0.8, 1.2], sofaMaterial);
+addFurniturePart([-10.9, 1, 10], [0.35, 0.8, 1.2], sofaMaterial);
+addGLBFurniture(rugModel, [-14, 0.02, 6], [2.4, 0.35, 2.4]);
+addFurniturePart([-4, 0.45, 6], [0.8, 0.25, 0.8], boxMaterial);
+addFurniturePart([-4, 1.9, 6], [0.22, 1.45, 0.22], boxMaterial);
+addFurniturePart([-4, 3.35, 6], [0.7, 0.22, 0.7], boxMaterial);
 
-addFurniturePart([17, 4, 17], [2, 4, 1]);
-addFurniturePart([17, 1, 15.7], [2, 1, 0.2]);
-
-addFurniturePart([-17, 0.5, 17], [2, 0.2, 2]);
-addFurniturePart([-17, 1.5, 19], [2, 1, 0.2]);
-addFurniturePart([-17, 1.5, 15], [2, 1, 0.2]);
-addFurniturePart([-19, 1.5, 17], [0.2, 1, 2]);
-addFurniturePart([-15, 1.5, 17], [0.2, 1, 2]);
-
-// Vsaka soba dobi svojo kombinacijo pohištva, da prostor deluje bolj kot najeti dom za mačke in ne samo kot testna kocka.
-addGLBFurniture(tableModel, [10, 0.55, 10], [1.7, 1.7, 1.7], {
+// Kuhinja in spalnica sta ločeni zadaj, hodnik povezuje vse prostore z vhodom.
+addGLBFurniture(tableModel, [4, 0.55, -11], [1.7, 1.7, 1.7], {
     colliderHalfSize: [2, 0.8, 1.3],
 });
-addGLBFurniture(chairModel, [10, 0, 8.4], [2, 2, 2], {
+addGLBFurniture(chairModel, [7, 0, -11], [2, 2, 2], {
     colliderHalfSize: [0.8, 1.2, 0.8],
 });
-addGLBFurniture(rugModel, [-10, 0.02, 10], [2.4, 0.35, 2.4]);
-addGLBFurniture(standingLampModel, [-12.2, 0, -9.2], [1.5, 1.5, 1.5], {
+addGLBFurniture(standingLampModel, [-18, 0, 7], [1.5, 1.5, 1.5], {
     colliderHalfSize: [0.7, 2, 0.7],
 });
-addGLBFurniture(tableLampModel, [12.8, FLOOR_TOP, -10.7], [1.8, 1.8, 1.8], {
+addGLBFurniture(tableLampModel, [8, FLOOR_TOP, -16], [1.8, 1.8, 1.8], {
     colliderHalfSize: [0.8, 1.2, 0.8],
 });
-addGLBFurniture(chairModel, [-10, 0, -8.5], [2, 2, 2], {
-    colliderHalfSize: [0.8, 1.2, 0.8],
-    rotation: [0, 0.707, 0, 0.707],
-});
+addFurniturePart([4, 0.55, 10], [2.5, 0.55, 3], bedMaterial);
+addFurniturePart([4, 1.25, 13], [2.5, 0.85, 0.25], sofaMaterial);
+addFurniturePart([8, 0.45, 16], [0.7, 0.45, 0.7], boxMaterial);
 
 // =========================
 //  STROP + STENE
@@ -919,6 +1144,7 @@ function addDecor(translation, scale, material) {
     }));
     decor.addComponent(createCubeModel(material));
     scene.push(decor);
+    return decor;
 }
 
 // Nad balkonom ni stropa, zato je strop iz dveh kosov
@@ -938,21 +1164,36 @@ addDecor(
     wallFloorMaterial,
 );
 
-// Sprednja zunanja stena je polna samo vzhodno od balkona.
+// Sprednja zunanja stena ima odprtino za vhodna vrata.
+const frontWallZ = -ROOM_HALF_SIZE;
+const frontWallEast = ROOM_HALF_SIZE + 0.5;
+const frontWallWest = dividerWest;
+const frontDoorLintelBottom = 6.4;
 addFurniturePart(
-    [(dividerWest + ROOM_HALF_SIZE + 0.5) / 2, ROOM_HEIGHT / 2, -ROOM_HALF_SIZE],
-    [(ROOM_HALF_SIZE + 0.5 - dividerWest) / 2, ROOM_HEIGHT / 2, 0.5],
+    [(frontWallWest + FRONT_DOOR_MIN_X) / 2, ROOM_HEIGHT / 2, frontWallZ],
+    [(FRONT_DOOR_MIN_X - frontWallWest) / 2, ROOM_HEIGHT / 2, 0.5],
+);
+addFurniturePart(
+    [(FRONT_DOOR_MAX_X + frontWallEast) / 2, ROOM_HEIGHT / 2, frontWallZ],
+    [(frontWallEast - FRONT_DOOR_MAX_X) / 2, ROOM_HEIGHT / 2, 0.5],
+);
+addFurniturePart(
+    [(FRONT_DOOR_MIN_X + FRONT_DOOR_MAX_X) / 2, (ROOM_HEIGHT + frontDoorLintelBottom) / 2, frontWallZ],
+    [(FRONT_DOOR_MAX_X - FRONT_DOOR_MIN_X) / 2, (ROOM_HEIGHT - frontDoorLintelBottom) / 2, 0.5],
 );
 
-const backWall = new Entity();
-backWall.addComponent(new Transform({
-    translation: [0, ROOM_HEIGHT / 2, ROOM_HALF_SIZE],
-    rotation: [0, 0, 0, 1],
-    scale: [ROOM_HALF_SIZE, ROOM_HEIGHT / 2, 0.5],
-}));
-backWall.addComponent(createCubeModel(wallFloorMaterial));
-scene.push(backWall);
-addCollider(backWall.getComponentOfType(Transform), [ROOM_HALF_SIZE, ROOM_HEIGHT / 2, 0.5], { isWall: true });
+addFurniturePart(
+    [(BACK_DOOR_MIN_X - ROOM_HALF_SIZE) / 2, ROOM_HEIGHT / 2, BACK_DOOR_Z],
+    [(BACK_DOOR_MIN_X + ROOM_HALF_SIZE) / 2, ROOM_HEIGHT / 2, 0.5],
+);
+addFurniturePart(
+    [(BACK_DOOR_MAX_X + ROOM_HALF_SIZE) / 2, ROOM_HEIGHT / 2, BACK_DOOR_Z],
+    [(ROOM_HALF_SIZE - BACK_DOOR_MAX_X) / 2, ROOM_HEIGHT / 2, 0.5],
+);
+addFurniturePart(
+    [BACK_DOOR_X, (ROOM_HEIGHT + 6.4) / 2, BACK_DOOR_Z],
+    [(BACK_DOOR_MAX_X - BACK_DOOR_MIN_X) / 2, (ROOM_HEIGHT - 6.4) / 2, 0.5],
+);
 
 // Leva zunanja stena je polna samo severno od balkona.
 addFurniturePart(
@@ -982,14 +1223,15 @@ function addDivider(translation, scale) {
     addCollider(divider.getComponentOfType(Transform), scale, { isWall: true });
 }
 
-// Segmente namenoma pustim ločene, da ostanejo odprtine za vrata.
-addDivider([-2, ROOM_HEIGHT / 2, 17], [0.35, ROOM_HEIGHT / 2, 5]);
-addDivider([-2, ROOM_HEIGHT / 2, -17], [0.35, ROOM_HEIGHT / 2, 5]);
-addDivider([-2, ROOM_HEIGHT / 2, 0], [0.35, ROOM_HEIGHT / 2, 3]);
-addDivider([15, ROOM_HEIGHT / 2, 12], [7, ROOM_HEIGHT / 2, 0.35]);
-addDivider([15, ROOM_HEIGHT / 2, -12], [7, ROOM_HEIGHT / 2, 0.35]);
-addDivider([8, ROOM_HEIGHT / 2, 2], [0.35, ROOM_HEIGHT / 2, 2.5]);
-addDivider([8, ROOM_HEIGHT / 2, -7], [0.35, ROOM_HEIGHT / 2, 5]);
+// Tloris: dnevna soba levo, kuhinja spredaj desno, spalnica zadaj desno,
+// hodnik pa poteka ob vzhodni steni do vhodnih vrat.
+const dividerHalfThickness = 0.35;
+for (const x of [-2, 10]) {
+    addDivider([x, ROOM_HEIGHT / 2, -18], [dividerHalfThickness, ROOM_HEIGHT / 2, 4]);
+    addDivider([x, ROOM_HEIGHT / 2, -1], [dividerHalfThickness, ROOM_HEIGHT / 2, 9]);
+    addDivider([x, ROOM_HEIGHT / 2, 17], [dividerHalfThickness, ROOM_HEIGHT / 2, 5]);
+}
+addDivider([4, ROOM_HEIGHT / 2, 0], [6 - dividerHalfThickness, ROOM_HEIGHT / 2, dividerHalfThickness]);
 
 // =========================
 //  BALKON
@@ -1031,7 +1273,7 @@ addDecor(
     facadeMaterial,
 );
 
-// Ograja, brez colliderja
+// Ograja balkona
 const RAILING_TOP = 1.9;
 const RAILING_SPACING = 0.8;
 function addRailing(fromX, fromZ, toX, toZ) {
@@ -1041,8 +1283,8 @@ function addRailing(fromX, fromZ, toX, toZ) {
     const centerZ = (fromZ + toZ) / 2;
     const railHalf = alongX ? [length / 2, 0.06, 0.1] : [0.1, 0.06, length / 2];
 
-    addDecor([centerX, RAILING_TOP, centerZ], railHalf, railingMaterial);
-    addDecor([centerX, FLOOR_TOP + 0.15, centerZ], railHalf, railingMaterial);
+    addFurniturePart([centerX, RAILING_TOP, centerZ], railHalf, railingMaterial);
+    addFurniturePart([centerX, FLOOR_TOP + 0.15, centerZ], railHalf, railingMaterial);
 
     const count = Math.round(length / RAILING_SPACING);
     for (let i = 0; i <= count; i++) {
@@ -1050,7 +1292,7 @@ function addRailing(fromX, fromZ, toX, toZ) {
         const x = fromX + (toX - fromX) * t;
         const z = fromZ + (toZ - fromZ) * t;
         const halfY = (RAILING_TOP - FLOOR_TOP) / 2;
-        addDecor([x, FLOOR_TOP + halfY, z], [0.05, halfY, 0.05], railingMaterial);
+        addFurniturePart([x, FLOOR_TOP + halfY, z], [0.05, halfY, 0.05], railingMaterial);
     }
 }
 const railingEdge = -ROOM_HALF_SIZE + 0.1;
@@ -1060,7 +1302,139 @@ addRailing(railingEdge, railingEdge, railingEdge, balconyWallSouth);    // levo
 // Hiša stoji v nadstropju: pod tlemi je fasada, spodaj pa trava.
 const GROUND_Y = -6;
 const FLOOR_BOTTOM = -0.25;
-addDecor([0, (GROUND_Y + FLOOR_BOTTOM) / 2, 0], [ROOM_HALF_SIZE + 0.5, (FLOOR_BOTTOM - GROUND_Y) / 2, ROOM_HALF_SIZE + 0.5],facadeMaterial,);
+const foundationY = (GROUND_Y + FLOOR_BOTTOM) / 2;
+const foundationHalfY = (FLOOR_BOTTOM - GROUND_Y) / 2;
+const houseEdge = ROOM_HALF_SIZE + 0.5;
+const cellarCenterZ = (CELLAR.minZ + CELLAR.maxZ) / 2;
+const cellarHalfZ = (CELLAR.maxZ - CELLAR.minZ) / 2;
+addDecor(
+    [0, foundationY, (-houseEdge + CELLAR.minZ) / 2],
+    [houseEdge, foundationHalfY, (CELLAR.minZ + houseEdge) / 2],
+    facadeMaterial,
+);
+addDecor(
+    [0, foundationY, (CELLAR.maxZ + houseEdge) / 2],
+    [houseEdge, foundationHalfY, (houseEdge - CELLAR.maxZ) / 2],
+    facadeMaterial,
+);
+addDecor(
+    [(-houseEdge + CELLAR.minX) / 2, foundationY, cellarCenterZ],
+    [(CELLAR.minX + houseEdge) / 2, foundationHalfY, cellarHalfZ],
+    facadeMaterial,
+);
+addDecor(
+    [(CELLAR.maxX + houseEdge) / 2, foundationY, cellarCenterZ],
+    [(houseEdge - CELLAR.maxX) / 2, foundationHalfY, cellarHalfZ],
+    facadeMaterial,
+);
+
+for (let x = CELLAR.minX; x < CELLAR.maxX; x += tileSize) {
+    for (let z = CELLAR.minZ; z < CELLAR.maxZ; z += tileSize) {
+        const floorTile = new Entity();
+        floorTile.addComponent(new Transform({
+            translation: [x + halfTile, CELLAR.floorY - 0.25, z + halfTile],
+            rotation: [0, 0, 0, 1],
+            scale: [halfTile, 0.25, halfTile],
+        }));
+        floorTile.addComponent(createCubeModel(floorMaterial));
+        scene.push(floorTile);
+    }
+}
+
+const cellarWallHeight = CELLAR.ceilingY - CELLAR.floorY;
+const cellarWallHalfY = cellarWallHeight / 2;
+const cellarWallY = CELLAR.floorY + cellarWallHalfY;
+const cellarWallMaterial = new Material({
+    baseTexture: cubeTexture,
+    baseFactor: [0.42, 0.3, 0.2, 1],
+});
+addFurniturePart(
+    [CELLAR.minX, cellarWallY, cellarCenterZ],
+    [0.25, cellarWallHalfY, cellarHalfZ],
+    cellarWallMaterial,
+);
+addFurniturePart(
+    [CELLAR.maxX, cellarWallY, cellarCenterZ],
+    [0.25, cellarWallHalfY, cellarHalfZ],
+    cellarWallMaterial,
+);
+for (const [minX, maxX] of [
+    [CELLAR.minX, CELLAR_STAIRS.minX],
+    [CELLAR_STAIRS.maxX, CELLAR.maxX],
+]) {
+    addFurniturePart(
+        [(minX + maxX) / 2, cellarWallY, CELLAR.minZ],
+        [(maxX - minX) / 2, cellarWallHalfY, 0.25],
+        cellarWallMaterial,
+    );
+}
+addFurniturePart(
+    [(CELLAR.minX + CELLAR.maxX) / 2, cellarWallY, CELLAR.maxZ],
+    [(CELLAR.maxX - CELLAR.minX) / 2, cellarWallHalfY, 0.25],
+    cellarWallMaterial,
+);
+
+const stairCount = 12;
+const stairDepth = (CELLAR_STAIRS.maxZ - CELLAR_STAIRS.minZ) / stairCount;
+const stairRise = (FLOOR_TOP - CELLAR.floorY) / stairCount;
+for (let i = 0; i < stairCount; i++) {
+    const upperY = FLOOR_TOP - i * stairRise;
+    const lowerY = upperY - stairRise;
+    const step = new Entity();
+    step.addComponent(new Transform({
+        translation: [
+            (CELLAR_STAIRS.minX + CELLAR_STAIRS.maxX) / 2,
+            (upperY + lowerY) / 2,
+            CELLAR_STAIRS.minZ + (i + 0.5) * stairDepth,
+        ],
+        rotation: [0, 0, 0, 1],
+        scale: [(CELLAR_STAIRS.maxX - CELLAR_STAIRS.minX) / 2 - 0.2, stairRise / 2, stairDepth / 2],
+    }));
+    step.addComponent(createCubeModel(boxMaterial));
+    scene.push(step);
+}
+
+const stairRunLength = CELLAR_STAIRS.maxZ - CELLAR_STAIRS.minZ;
+const stairRailAngle = Math.atan2(FLOOR_TOP - CELLAR.floorY, stairRunLength);
+const stairRailRotation = [
+    Math.sin(stairRailAngle / 2),
+    0,
+    0,
+    Math.cos(stairRailAngle / 2),
+];
+for (const x of [CELLAR_STAIRS.minX - 0.2, CELLAR_STAIRS.maxX + 0.2]) {
+    const rail = new Entity();
+    rail.addComponent(new Transform({
+        translation: [
+            x,
+            (FLOOR_TOP + CELLAR.floorY) / 2 + 0.9,
+            (CELLAR_STAIRS.minZ + CELLAR_STAIRS.maxZ) / 2,
+        ],
+        rotation: stairRailRotation,
+        scale: [0.08, 0.08, Math.hypot(stairRunLength, FLOOR_TOP - CELLAR.floorY) / 2],
+    }));
+    rail.addComponent(createCubeModel(railingMaterial));
+    scene.push(rail);
+
+    for (let i = 0; i <= stairCount; i += 3) {
+        const progress = i / stairCount;
+        const post = new Entity();
+        post.addComponent(new Transform({
+            translation: [
+                x,
+                FLOOR_TOP + (CELLAR.floorY - FLOOR_TOP) * progress + 0.45,
+                CELLAR_STAIRS.minZ + stairRunLength * progress,
+            ],
+            rotation: [0, 0, 0, 1],
+            scale: [0.08, 0.45, 0.08],
+        }));
+        post.addComponent(createCubeModel(railingMaterial));
+        scene.push(post);
+    }
+}
+
+addFurniturePart([10.5, CELLAR.floorY + 1.1, 5], [1.2, 1.1, 0.5], boxMaterial);
+addFurniturePart([20, CELLAR.floorY + 0.6, 18], [0.8, 0.6, 0.8], boxMaterial);
 
 // Trava
 const GROUND_SIZE = 160;
@@ -1085,16 +1459,94 @@ ground.addComponent(new Model({
 }));
 scene.push(ground);
 
-// Majhen vhod pri vhodni steni da igri občutek, da igralec res pride v
-// najeto hišo kot mačji nanny, čeprav zaradi enostavnosti ostane brez vrat.
+// Vhod je sprva zaprt; ključ ga odpre in omogoči prehod v hišo.
 const doorMaterial = new Material({
     baseTexture: cubeTexture,
     baseFactor: [0.22, 0.1, 0.06, 1],
 });
 
-addFurniturePart([1.5, 3.2, -21.45], [2.2, 3.2, 0.12], doorMaterial);
-addFurniturePart([-1.3, 2.2, -21.35], [0.12, 2.2, 0.12], doorMaterial);
-addFurniturePart([4.3, 2.2, -21.35], [0.12, 2.2, 0.12], doorMaterial);
+const frontDoor = addFurniturePart([FRONT_DOOR_X, 3.2, FRONT_DOOR_Z], [2.2, 3.2, 0.12], doorMaterial);
+addFurniturePart([FRONT_DOOR_MIN_X, 2.2, FRONT_DOOR_Z], [0.12, 2.2, 0.12], doorMaterial);
+addFurniturePart([FRONT_DOOR_MAX_X, 2.2, FRONT_DOOR_Z], [0.12, 2.2, 0.12], doorMaterial);
+
+function addYardFenceSide(x) {
+    const centerZ = (FRONT_YARD.minZ + FRONT_YARD.maxZ) / 2;
+    const halfLength = (FRONT_YARD.maxZ - FRONT_YARD.minZ) / 2;
+    addFurniturePart([x, 0.75, centerZ], [0.12, 0.08, halfLength], railingMaterial);
+    addFurniturePart([x, 1.65, centerZ], [0.12, 0.08, halfLength], railingMaterial);
+
+    for (let z = FRONT_YARD.minZ; z <= FRONT_YARD.maxZ; z += 4) {
+        addFurniturePart([x, 1.2, z], [0.12, 1.0, 0.12], railingMaterial);
+    }
+}
+
+addYardFenceSide(FRONT_YARD.minX);
+addYardFenceSide(FRONT_YARD.maxX);
+function addYardFenceSection(minX, maxX, z) {
+    const centerX = (minX + maxX) / 2;
+    const halfX = (maxX - minX) / 2;
+    addFurniturePart([centerX, 0.75, z], [halfX, 0.08, 0.12], railingMaterial);
+    addFurniturePart([centerX, 1.65, z], [halfX, 0.08, 0.12], railingMaterial);
+
+    for (let x = minX; x <= maxX; x += 4) {
+        addFurniturePart([x, 1.2, z], [0.12, 1.0, 0.12], railingMaterial);
+    }
+}
+
+addYardFenceSection(FRONT_YARD.minX, FRONT_DOOR_MIN_X, FRONT_DOOR_Z - 0.35);
+addYardFenceSection(FRONT_DOOR_MAX_X, FRONT_YARD.maxX, FRONT_DOOR_Z - 0.35);
+addFurniturePart(
+    [(FRONT_YARD.minX + FRONT_YARD.maxX) / 2, 0.75, FRONT_YARD.minZ],
+    [(FRONT_YARD.maxX - FRONT_YARD.minX) / 2, 0.08, 0.12],
+    railingMaterial,
+);
+addFurniturePart(
+    [(FRONT_YARD.minX + FRONT_YARD.maxX) / 2, 1.65, FRONT_YARD.minZ],
+    [(FRONT_YARD.maxX - FRONT_YARD.minX) / 2, 0.08, 0.12],
+    railingMaterial,
+);
+for (let x = FRONT_YARD.minX; x <= FRONT_YARD.maxX; x += 4) {
+    addFurniturePart([x, 1.2, FRONT_YARD.minZ], [0.12, 1.0, 0.12], railingMaterial);
+}
+
+const backYardCenterZ = (BACK_YARD.minZ + BACK_YARD.maxZ) / 2;
+const backYardHalfLength = (BACK_YARD.maxZ - BACK_YARD.minZ) / 2;
+for (const x of [BACK_YARD.minX, BACK_YARD.maxX]) {
+    addFurniturePart([x, 0.75, backYardCenterZ], [0.12, 0.08, backYardHalfLength], railingMaterial);
+    addFurniturePart([x, 1.65, backYardCenterZ], [0.12, 0.08, backYardHalfLength], railingMaterial);
+    for (let z = BACK_YARD.minZ; z <= BACK_YARD.maxZ; z += 4) {
+        addFurniturePart([x, 1.2, z], [0.12, 1.0, 0.12], railingMaterial);
+    }
+}
+addYardFenceSection(BACK_YARD.minX, BACK_YARD.maxX, BACK_YARD.maxZ);
+
+const gardenMaterial = new Material({
+    baseFactor: [0.18, 0.42, 0.12, 1],
+});
+const waterMaterial = new Material({
+    baseFactor: [0.12, 0.48, 0.72, 1],
+    unlit: true,
+});
+addDecor([8, 0.28, 40], [4, 0.03, 3], balconyFloorMaterial);
+addDecor([18, 0.29, 33], [3, 0.04, 2], waterMaterial);
+addFurniturePart([8, 1.4, 28], [0.3, 1.4, 0.3], boxMaterial);
+addDecor([8, 3.2, 28], [1.6, 1.2, 1.6], gardenMaterial);
+addDecor([5, 1, 34], [0.8, 0.7, 0.8], gardenMaterial);
+addDecor([23, 1, 30], [0.8, 0.7, 0.8], gardenMaterial);
+
+const keyMaterial = new Material({
+    baseFactor: [1, 0.82, 0.05, 1],
+    unlit: true,
+});
+const keyPosition = [FRONT_DOOR_X, 1.1, -32];
+addDecor([FRONT_DOOR_X, 0.55, keyPosition[2]], [0.65, 0.3, 0.65], doorMaterial);
+const keyEntities = [
+    addDecor([keyPosition[0] - 0.72, keyPosition[1] + 0.14, keyPosition[2]], [0.22, 0.06, 0.06], keyMaterial),
+    addDecor([keyPosition[0] - 0.72, keyPosition[1] - 0.14, keyPosition[2]], [0.22, 0.06, 0.06], keyMaterial),
+    addDecor([keyPosition[0] - 0.94, keyPosition[1], keyPosition[2]], [0.06, 0.2, 0.06], keyMaterial),
+    addDecor([keyPosition[0] + 0.05, keyPosition[1], keyPosition[2]], [0.7, 0.06, 0.06], keyMaterial),
+    addDecor([keyPosition[0] + 0.62, keyPosition[1] - 0.11, keyPosition[2]], [0.08, 0.11, 0.06], keyMaterial),
+];
 
 // =========================
 //  KOLIDERJI MAČK IN SOB
@@ -1313,8 +1765,12 @@ function updateNamePlates(cameraPosition) {
     }
 }
 
-async function spawnCat(startPos, setupFn) {
-    const color = CAT_COLORS[cats.length % CAT_COLORS.length];
+function spawnCat(startPos, setupFn, {
+    id = cats.length,
+    dropZoneIndex = cats.length,
+    colorIndex = id,
+} = {}) {
+    const color = CAT_COLORS[colorIndex % CAT_COLORS.length];
     const { catEntity, materials } = cloneCatEntity(color);
 
     const t = catEntity.getComponentOfType(Transform);
@@ -1339,19 +1795,20 @@ async function spawnCat(startPos, setupFn) {
         transform: t,
         collider,
         state: 'free',
-        id: cats.length,
+        id,
         hidden: false,
         tangledTime: 0,
         angryTime: 0,
         missedAttempts: 0,
         followHeld: false,
         partner: null,
-        teleportTimer: 9 + cats.length * 1.5,
+        teleportTimer: 9 + id * 1.5,
         aiState: 'wander',
         aiTimer: 1.5 + Math.random() * 2,
         aiDirection: [1, 0],
         playful: false,
         personality: 'ordinary',
+        bounds: null,
         holdTimeLimit: 10,
         destructive: false,
         canJump: true,
@@ -1363,7 +1820,7 @@ async function spawnCat(startPos, setupFn) {
         attackTime: 0,
         attackCooldown: 2 + Math.random() * 4,
         hideTime: 0,
-        dropZoneIndex: cats.length,
+        dropZoneIndex,
         dir: 1,
         tParam: 0,
         baseY: startPos[1],
@@ -1381,93 +1838,123 @@ async function spawnCat(startPos, setupFn) {
     updateCounter();
 }
 
-// Mačke so razporejene po sobah in imajo različne osebnosti.
-await spawnCat([-10, 1, 5], (cat) => {
-    cat.name = "Luna";
-    cat.personality = 'shy';
-    // skriva se po svoji logiki (updateShyCat)
+// Piko je prijazna tutorial mačka; Luna in ostale hišne mačke se pojavijo po odklenitvi.
+spawnCat([9, 1, -32], (cat) => {
+    cat.name = 'Piko';
+    cat.bounds = { minX: 7, maxX: 11, minZ: -36, maxZ: -28 };
+    cat.type = 'lineX';
+    cat.minX = 7;
+    cat.maxX = 11;
+    cat.speed = 1.2;
     cat.canHide = false;
     cat.canAttack = false;
-    cat.holdTimeLimit = 6;
-    cat.type = 'lineX';
-    cat.minX = -13;
-    cat.maxX = -3;
-    cat.speed = 1.7;
-});
+    cat.canJump = false;
+    cat.canZoom = false;
+}, { id: 8, dropZoneIndex: 0, colorIndex: 6 });
 
-await spawnCat([17, 1, 15.2], (cat) => {
-    cat.name = "Sebastijan Veliki";
-    cat.hidden = true;
-    cat.type = 'lineZ';
-    cat.minZ = 14.5;
-    cat.maxZ = 16;
-    cat.speed = 1.8;
-});
+function spawnHouseCats() {
+    if (houseCatsSpawned) return;
+    houseCatsSpawned = true;
 
-await spawnCat([-17, 1, 17], (cat) => {
-    cat.name = "Gedžo";
-    cat.hidden = true;
-    cat.type = 'circle';
-    cat.center = [-17, 17];
-    cat.radius = 0.7;
-    cat.angularSpeed = 0.8;
-});
+    const spawnHouseCat = (startPos, setupFn) => {
+        const id = cats.length - 1;
+        spawnCat(startPos, setupFn, { id, dropZoneIndex: id + 1, colorIndex: id });
+    };
 
-await spawnCat([-10, 1, 10], (cat) => {
-    cat.name = "Njegova Visokost";
-    cat.personality = 'cautious';
-    cat.type = 'diag';
-    cat.minX = -13;
-    cat.maxX = -3;
-    cat.minZ = 7;
-    cat.maxZ = 13;
-    cat.speed = 2.2;
-    cat.dirX = 1;
-    cat.dirZ = -1;
-});
+    spawnHouseCat([1, 1, 18], (cat) => {
+        cat.name = 'Luna';
+        cat.personality = 'shy';
+        cat.canHide = false;
+        cat.canAttack = false;
+        cat.holdTimeLimit = 6;
+        cat.type = 'lineX';
+        cat.minX = 0;
+        cat.maxX = 2;
+        cat.bounds = { minX: 0, maxX: 2, minZ: 16, maxZ: 20 };
+        cat.speed = 1.7;
+    });
 
-await spawnCat([5, 1, 10], (cat) => {
-    cat.name = "Mura";
-    cat.playful = true;
-    cat.type = 'jump';
-    cat.circleCenter = [5, 10];
-    cat.circleRadius = 1.8;
-    cat.angularSpeed = 1.2;
-    cat.jumpSpeed = 3.0;
-    cat.tangledTime = 8;
-});
+    spawnHouseCat([20, 1, -14], (cat) => {
+        cat.name = 'Sebastijan Veliki';
+        cat.hidden = true;
+        cat.type = 'lineZ';
+        cat.minZ = -18;
+        cat.maxZ = -10;
+        cat.bounds = { minX: 18.5, maxX: 21.5, minZ: -19, maxZ: -8 };
+        cat.speed = 1.8;
+    });
 
-await spawnCat([-5, 1, -12], (cat) => {
-    cat.name = "Boyo";
-    cat.destructive = true;
-    cat.type = 'lineZ';
-    cat.minZ = -15;
-    cat.maxZ = -5;
-    cat.speed = 1.5;
-});
+    spawnHouseCat([-16, 1, 16], (cat) => {
+        cat.name = 'Gedžo';
+        cat.hidden = true;
+        cat.type = 'circle';
+        cat.center = [-16, 16];
+        cat.radius = 0.7;
+        cat.angularSpeed = 0.8;
+        cat.bounds = { minX: -20, maxX: -12, minZ: 12, maxZ: 20 };
+    });
 
-await spawnCat([-17, 1, -17], (cat) => {
-    cat.name = "Karlito";
-    cat.type = 'lineX';
-    cat.minX = -19;
-    cat.maxX = -15;
-    cat.speed = 2.0;
-});
+    spawnHouseCat([-11, 1, 7], (cat) => {
+        cat.name = 'Njegova Visokost';
+        cat.personality = 'cautious';
+        cat.type = 'diag';
+        cat.minX = -18;
+        cat.maxX = -5;
+        cat.minZ = 3;
+        cat.maxZ = 17;
+        cat.bounds = { minX: -19, maxX: -4, minZ: 2, maxZ: 18 };
+        cat.speed = 2.2;
+        cat.dirX = 1;
+        cat.dirZ = -1;
+    });
 
-await spawnCat([10, 1, 5], (cat) => {
-    cat.name = "Lilija";
-    cat.type = 'diag';
-    cat.minX = 3;
-    cat.maxX = 13;
-    cat.minZ = 3;
-    cat.maxZ = 13;
-    cat.speed = 1.6;
-    cat.dirX = -1;
-    cat.dirZ = 1;
-});
+    spawnHouseCat([4, 1, 15], (cat) => {
+        cat.name = 'Mura';
+        cat.playful = true;
+        cat.type = 'jump';
+        cat.circleCenter = [4, 15];
+        cat.circleRadius = 1.8;
+        cat.angularSpeed = 1.2;
+        cat.jumpSpeed = 3.0;
+        cat.tangledTime = 8;
+        cat.bounds = { minX: -1, maxX: 9, minZ: 6, maxZ: 21 };
+    });
 
-cats[0].partner = cats[1];
-cats[1].partner = cats[0];
+    spawnHouseCat([0, 1, -12], (cat) => {
+        cat.name = 'Boyo';
+        cat.destructive = true;
+        cat.type = 'lineZ';
+        cat.minZ = -18;
+        cat.maxZ = -5;
+        cat.bounds = { minX: -1, maxX: 1, minZ: -19, maxZ: -4 };
+        cat.speed = 1.5;
+    });
+
+    spawnHouseCat([-16, 1, 1], (cat) => {
+        cat.name = 'Karlito';
+        cat.type = 'lineX';
+        cat.minX = -19;
+        cat.maxX = -13;
+        cat.bounds = { minX: -21, maxX: -12, minZ: -5, maxZ: 5 };
+        cat.speed = 2.0;
+    });
+
+    spawnHouseCat([20, 1, 8], (cat) => {
+        cat.name = 'Lilija';
+        cat.type = 'diag';
+        cat.minX = 19;
+        cat.maxX = 21;
+        cat.minZ = 3;
+        cat.maxZ = 20;
+        cat.bounds = { minX: 18.5, maxX: 21.5, minZ: 2, maxZ: 21 };
+        cat.speed = 1.6;
+        cat.dirX = -1;
+        cat.dirZ = 1;
+    });
+
+    cats[1].partner = cats[2];
+    cats[2].partner = cats[1];
+}
 
 // =========================
 //  PRIJEM IN ODLAGANJE MAČKE S TIPKO E
@@ -1504,6 +1991,46 @@ function tryCollectFood() {
     return false;
 }
 
+function tryCollectFrontDoorKey() {
+    if (gameState !== 'playing' || hasFrontDoorKey) return false;
+
+    const position = camera.getComponentOfType(Transform).translation;
+    const dx = position[0] - keyPosition[0];
+    const dz = position[2] - keyPosition[2];
+    if (dx * dx + dz * dz > 4) return false;
+
+    hasFrontDoorKey = true;
+    for (const entity of keyEntities) {
+        const index = scene.indexOf(entity);
+        if (index !== -1) scene.splice(index, 1);
+    }
+    setStatus('Našel si ključ. Pojdi do vhodnih vrat in pritisni E.', [880, 0.14, 'triangle']);
+    showBanner('Ključ najden — odkleni vhodna vrata.', [880, 0.14, 'triangle'], 4);
+    return true;
+}
+
+function tryOpenFrontDoor() {
+    if (gameState !== 'playing' || houseUnlocked) return false;
+
+    const position = camera.getComponentOfType(Transform).translation;
+    const dx = position[0] - FRONT_DOOR_X;
+    const dz = position[2] - FRONT_DOOR_Z;
+    if (dx * dx + dz * dz > 16) return false;
+
+    if (!hasFrontDoorKey) {
+        setStatus('Vrata so zaklenjena. Poišči ključ v dvorišču.');
+        return true;
+    }
+
+    houseUnlocked = true;
+    frontDoor.collider.enabled = false;
+    frontDoor.transform.rotation = [0, Math.sin(Math.PI / 4), 0, Math.cos(Math.PI / 4)];
+    spawnHouseCats();
+    setStatus('Vrata so odklenjena. Vstopi v hišo!', [1040, 0.16, 'triangle']);
+    showBanner('Dobrodošel doma — zdaj poišči še preostale mačke.', [1040, 0.16, 'triangle'], 5);
+    return true;
+}
+
 const CAT_BODY_BOTTOM = 0.3;
 const CAT_BODY_TOP = 1.7;
 
@@ -1529,37 +2056,78 @@ function catPositionBlocked(x, z) {
 
 function keepCatInsideRoom(cat, previousX, previousZ) {
     const position = cat.transform.translation;
-    position[0] = Math.min(Math.max(position[0], -ROOM_HALF_SIZE + 1), ROOM_HALF_SIZE - 1);
-    position[2] = Math.min(Math.max(position[2], -ROOM_HALF_SIZE + 1), ROOM_HALF_SIZE - 1);
+    const bounds = cat.bounds ?? {
+        minX: -ROOM_HALF_SIZE + 1,
+        maxX: ROOM_HALF_SIZE - 1,
+        minZ: -ROOM_HALF_SIZE + 1,
+        maxZ: ROOM_HALF_SIZE - 1,
+    };
+    position[0] = Math.min(Math.max(position[0], bounds.minX), bounds.maxX);
+    position[2] = Math.min(Math.max(position[2], bounds.minZ), bounds.maxZ);
 
     if (!catPositionBlocked(position[0], position[2])) return;
 
     const movementX = position[0] - previousX;
     const movementZ = position[2] - previousZ;
-    const step = Math.max(Math.hypot(movementX, movementZ), 0.08);
-    const movementAngle = Math.atan2(movementZ, movementX);
-    const detourAngles = [
-        Math.PI / 4, -Math.PI / 4,
-        Math.PI / 2, -Math.PI / 2,
-        (3 * Math.PI) / 4, -(3 * Math.PI) / 4,
-        Math.PI,
-    ];
+    const isWalkable = (x, z) => (
+        x >= bounds.minX && x <= bounds.maxX
+        && z >= bounds.minZ && z <= bounds.maxZ
+        && !catPositionBlocked(x, z)
+    );
 
-    position[0] = previousX;
-    position[2] = previousZ;
+    const axisMoves = Math.abs(movementX) >= Math.abs(movementZ)
+        ? [[position[0], previousZ], [previousX, position[2]]]
+        : [[previousX, position[2]], [position[0], previousZ]];
+    for (const [x, z] of axisMoves) {
+        if ((x !== previousX || z !== previousZ) && isWalkable(x, z)) {
+            position[0] = x;
+            position[2] = z;
+            return;
+        }
+    }
 
-    for (const angleOffset of detourAngles) {
-        const angle = movementAngle + angleOffset;
-        const candidateX = previousX + Math.cos(angle) * step;
-        const candidateZ = previousZ + Math.sin(angle) * step;
-        const insideX = candidateX >= -ROOM_HALF_SIZE + 1 && candidateX <= ROOM_HALF_SIZE - 1;
-        const insideZ = candidateZ >= -ROOM_HALF_SIZE + 1 && candidateZ <= ROOM_HALF_SIZE - 1;
+    const previousIsWalkable = isWalkable(previousX, previousZ);
+    if (previousIsWalkable) {
+        const step = Math.max(Math.hypot(movementX, movementZ), 0.12);
+        const movementAngle = Math.atan2(movementZ, movementX);
+        const detourAngles = [
+            Math.PI / 2, -Math.PI / 2,
+            Math.PI / 4, -Math.PI / 4,
+            (3 * Math.PI) / 4, -(3 * Math.PI) / 4,
+            Math.PI,
+        ];
 
-        if (insideX && insideZ && !catPositionBlocked(candidateX, candidateZ)) {
+        for (const angleOffset of detourAngles) {
+            const angle = movementAngle + angleOffset;
+            const direction = [Math.cos(angle), Math.sin(angle)];
+            const candidateX = previousX + direction[0] * step;
+            const candidateZ = previousZ + direction[1] * step;
+
+            if (!isWalkable(candidateX, candidateZ)) continue;
             position[0] = candidateX;
             position[2] = candidateZ;
-            cat.detourDirection = [Math.cos(angle), Math.sin(angle)];
-            cat.detourTime = 0.7;
+            cat.detourDirection = direction;
+            cat.detourTime = 0.45;
+            return;
+        }
+
+        position[0] = previousX;
+        position[2] = previousZ;
+        return;
+    }
+
+    const originX = position[0];
+    const originZ = position[2];
+    for (let radius = 0.25; radius <= 4; radius += 0.25) {
+        for (let i = 0; i < 16; i++) {
+            const angle = i * Math.PI / 8;
+            const candidateX = originX + Math.cos(angle) * radius;
+            const candidateZ = originZ + Math.sin(angle) * radius;
+            if (!isWalkable(candidateX, candidateZ)) continue;
+
+            position[0] = candidateX;
+            position[2] = candidateZ;
+            cat.detourTime = 0;
             return;
         }
     }
@@ -1706,7 +2274,7 @@ const SHY_COVER_SEE_DISTANCE = 15;
 const SHY_HIDING_SPOTS = [
     [-0.9, 0],
     [-3.1, 0],
-    [-0.9, 16],
+    [0.9, 16],
     [-0.9, -16],
     [9.1, -7],
     [17, 19.8],
@@ -1833,7 +2401,12 @@ function updateShyCatFrame(cat, eye, lookDirection, isCrouching, isSprinting, dt
     }
 
     const perception = perceiveShyCat(cat, eye, lookDirection, isCrouching, isSprinting, dt);
-    const findCover = (relaxed) => findCoverSpot(SHY_HIDING_SPOTS, cat.transform.translation, eye, colliders, {
+    const hidingSpots = SHY_HIDING_SPOTS.filter(([x, z]) => (
+        !cat.bounds
+        || (x >= cat.bounds.minX && x <= cat.bounds.maxX
+            && z >= cat.bounds.minZ && z <= cat.bounds.maxZ)
+    ));
+    const findCover = (relaxed) => findCoverSpot(hidingSpots, cat.transform.translation, eye, colliders, {
         isBlocked: catPositionBlocked,
         navGrid: getNavGrid(),
         maxSeeDistance: SHY_COVER_SEE_DISTANCE,
@@ -1908,21 +2481,18 @@ function updateHeldCat() {
     const heldDistance = 1.6;
     const timeLimit = heldCat.holdTimeLimit ?? HOLD_TIME_LIMIT;
     const urgency = 1 - Math.max(0, holdTimeRemaining / timeLimit);
-    const shake = urgency * 0.12;
-    const shakeX = (Math.random() - 0.5) * shake;
-    const shakeY = (Math.random() - 0.5) * shake;
-    const catX = camT.translation[0] + direction[0] * heldDistance + shakeX;
-    const catY = camT.translation[1] - 0.25 + direction[1] * heldDistance + shakeY;
+    const catX = camT.translation[0] + direction[0] * heldDistance;
+    const catY = camT.translation[1] - 0.25 + direction[1] * heldDistance;
     const catZ = camT.translation[2] + direction[2] * heldDistance;
 
     heldCat.transform.translation[0] = catX;
     heldCat.transform.translation[1] = catY;
     heldCat.transform.translation[2] = catZ;
 
-    // Mačka se obrača proti kameri, proti koncu timerja pa se tudi trese.
+    // Tresenje in obračanje vplivata samo na model mačke, ne na kamero.
     const facingAngle = Math.atan2(camT.translation[0] - catX, camT.translation[2] - catZ);
-    const roll = Math.sin(performance.now() * 0.04) * urgency * 0.16;
     const halfYaw = facingAngle / 2;
+    const roll = Math.sin(performance.now() * 0.04) * urgency * 0.16;
     const halfRoll = roll / 2;
     heldCat.transform.rotation = [
         Math.sin(halfYaw) * Math.sin(halfRoll),
@@ -1930,8 +2500,7 @@ function updateHeldCat() {
         Math.cos(halfYaw) * Math.sin(halfRoll),
         Math.cos(halfYaw) * Math.cos(halfRoll),
     ];
-    const restlessScale = 1.8 + Math.sin(performance.now() * 0.03) * urgency * 0.08;
-    heldCat.transform.scale = [restlessScale, restlessScale, restlessScale];
+    heldCat.transform.scale = [1.2, 1.2, 1.2];
 }
 
 function dropHeldCat() {
@@ -1962,9 +2531,11 @@ function dropHeldCat() {
     caughtCats++;
     updateCounter();
     if (caughtCats === totalCats) {
-        gameState = 'ended';
-        endOverlay.style.display = 'flex';
-        setStatus('Našel si vse mačke!', [1200, 0.25, 'triangle']);
+        if (houseUnlocked) {
+            gameState = 'ended';
+            endOverlay.style.display = 'flex';
+            setStatus('Našel si vse mačke!', [1200, 0.25, 'triangle']);
+        }
     }
 }
 
@@ -2061,6 +2632,7 @@ function tryCatchCat() {
 
 window.addEventListener('keydown', (e) => {
     if (e.code === 'KeyE') {
+        if (tryCollectFrontDoorKey() || tryOpenFrontDoor()) return;
         tryCatchCat();
     }
     if (e.code === 'KeyL' && gameState === 'playing') {
@@ -2077,8 +2649,9 @@ window.addEventListener('keydown', (e) => {
 // =========================
 // Ali ima igralec dovolj prostora, da vstane? Pod mizo ostane počepnjen, tudi če spusti tipko.
 function hasStandingRoom(eyePosition) {
-    const feetY = eyePosition[1] - CROUCH_HEIGHT;
-    const headY = feetY + GROUND_HEIGHT + PLAYER_HEAD_ABOVE_EYES;
+    const crouchingHeight = firstPersonController.isCrouching ? CROUCH_HEIGHT : GROUND_HEIGHT;
+    const feetY = eyePosition[1] - (crouchingHeight - FLOOR_TOP);
+    const headY = eyePosition[1] + PLAYER_HEAD_ABOVE_EYES;
 
     for (const col of colliders) {
         if (!col.enabled || !col.isWall) continue;
@@ -2137,34 +2710,76 @@ function update(time, dt) {
     const pos = camT.translation;
 
     const margin = 0.5;
-    const limitX = ROOM_HALF_SIZE - margin;
-    const limitZ = ROOM_HALF_SIZE - margin;
+    if (playerLevel === 'cellar') {
+        pos[0] = Math.min(Math.max(pos[0], CELLAR.minX + PLAYER_RADIUS + 0.25), CELLAR.maxX - PLAYER_RADIUS - 0.25);
+        pos[2] = Math.min(Math.max(pos[2], CELLAR_STAIRS.minZ), CELLAR.maxZ - PLAYER_RADIUS - 0.25);
+    } else if (pos[2] < FRONT_DOOR_Z) {
+        pos[0] = Math.min(Math.max(pos[0], FRONT_YARD.minX + margin), FRONT_YARD.maxX - margin);
+        pos[2] = Math.max(pos[2], FRONT_YARD.minZ + margin);
+    } else if (pos[2] > BACK_DOOR_Z) {
+        pos[0] = Math.min(Math.max(pos[0], BACK_YARD.minX + margin), BACK_YARD.maxX - margin);
+        pos[2] = Math.min(Math.max(pos[2], BACK_YARD.minZ), BACK_YARD.maxZ - margin);
+    } else {
+        const limitX = ROOM_HALF_SIZE - margin;
+        if (pos[0] > limitX) pos[0] = limitX;
+        if (pos[0] < -limitX) pos[0] = -limitX;
+    }
 
-    if (pos[0] > limitX) pos[0] = limitX;
-    if (pos[0] < -limitX) pos[0] = -limitX;
-    if (pos[2] > limitZ) pos[2] = limitZ;
-    if (pos[2] < -limitZ) pos[2] = -limitZ;
+    const insideStairRun = pos[0] >= CELLAR_STAIRS.minX
+        && pos[0] <= CELLAR_STAIRS.maxX
+        && pos[2] >= CELLAR_STAIRS.minZ
+        && pos[2] <= CELLAR_STAIRS.maxZ;
+    if (playerLevel === 'main' && insideStairRun && pos[2] > CELLAR_STAIRS.minZ) {
+        playerLevel = 'stairs';
+    } else if (playerLevel === 'cellar' && insideStairRun && pos[2] < CELLAR_STAIRS.maxZ) {
+        playerLevel = 'stairs';
+    }
+
+    if (playerLevel === 'stairs') {
+        pos[0] = Math.min(
+            Math.max(pos[0], CELLAR_STAIRS.minX + PLAYER_RADIUS),
+            CELLAR_STAIRS.maxX - PLAYER_RADIUS,
+        );
+        if (pos[2] <= CELLAR_STAIRS.minZ) playerLevel = 'main';
+        else if (pos[2] >= CELLAR_STAIRS.maxZ) playerLevel = 'cellar';
+    }
+
+    const stairProgress = Math.min(
+        Math.max((pos[2] - CELLAR_STAIRS.minZ) / (CELLAR_STAIRS.maxZ - CELLAR_STAIRS.minZ), 0),
+        1,
+    );
+    const playerFloorY = playerLevel === 'stairs'
+        ? FLOOR_TOP + (CELLAR.floorY - FLOOR_TOP) * stairProgress
+        : playerLevel === 'cellar' ? CELLAR.floorY : FLOOR_TOP;
+    const playerGroundHeight = playerFloorY
+        + (isCrouching ? CROUCH_HEIGHT - FLOOR_TOP : GROUND_HEIGHT - FLOOR_TOP);
 
     const lookDirection = getLookDirection();
     updateLaserPoint(camT);
 
-    if (isChargingJump && isGrounded) {
+    if (isChargingJump && isGrounded && playerLevel !== 'stairs') {
         jumpCharge += dt;
     }
 
-    verticalVelocity += GRAVITY * dt;
-    pos[1] += verticalVelocity * dt;
-
     let onGroundThisFrame = false;
-
-    const playerGroundHeight = isCrouching ? CROUCH_HEIGHT : GROUND_HEIGHT;
-    if (pos[1] <= playerGroundHeight) {
+    if (playerLevel === 'stairs') {
         pos[1] = playerGroundHeight;
-        if (verticalVelocity < 0) verticalVelocity = 0;
+        verticalVelocity = 0;
         onGroundThisFrame = true;
+    } else {
+        verticalVelocity += GRAVITY * dt;
+        pos[1] += verticalVelocity * dt;
+
+        if (pos[1] <= playerGroundHeight) {
+            pos[1] = playerGroundHeight;
+            if (verticalVelocity < 0) verticalVelocity = 0;
+            onGroundThisFrame = true;
+        }
     }
 
-    const ceilingLimit = ROOM_HEIGHT - 0.3;
+    const ceilingLimit = playerLevel === 'cellar'
+        ? CELLAR.ceilingY - PLAYER_HEAD_ABOVE_EYES
+        : ROOM_HEIGHT - 0.3;
     if (pos[1] > ceilingLimit) {
         pos[1] = ceilingLimit;
         if (verticalVelocity > 0) verticalVelocity = 0;
@@ -2188,7 +2803,7 @@ function update(time, dt) {
         const maxY = cPos[1] + halfSize[1];
         const minZ = cPos[2] - halfZ;
         const maxZ = cPos[2] + halfZ;
-        const feetY = pos[1] - playerGroundHeight;
+        const feetY = playerFloorY;
         const headY = pos[1] + PLAYER_HEAD_ABOVE_EYES;
 
         const insideX = pos[0] > minX && pos[0] < maxX;
@@ -2205,7 +2820,7 @@ function update(time, dt) {
             // potisnem igralca vstran.
             const dy1 = maxY - feetY;
             const pushDown = headY - minY;
-            const dy2 = feetY - pushDown >= 0 ? pushDown : Infinity;
+            const dy2 = feetY - pushDown >= playerFloorY ? pushDown : Infinity;
             const py = Math.min(dy1, dy2);
 
             const dz1 = maxZ - pos[2];
@@ -2313,21 +2928,26 @@ function update(time, dt) {
         if (cat.fleeTime > 0) {
             const previousX = p[0];
             const previousZ = p[2];
-            const awayX = p[0] - pos[0];
-            const awayZ = p[2] - pos[2];
-            const awayLength = Math.hypot(awayX, awayZ) || 1;
-            cat.fleeDirection[0] = awayX / awayLength;
-            cat.fleeDirection[1] = awayZ / awayLength;
-            p[0] += cat.fleeDirection[0] * cat.fleeSpeed * dt;
-            p[2] += cat.fleeDirection[1] * cat.fleeSpeed * dt;
-            p[0] = Math.min(Math.max(p[0], -ROOM_HALF_SIZE + 1), ROOM_HALF_SIZE - 1);
-            p[2] = Math.min(Math.max(p[2], -ROOM_HALF_SIZE + 1), ROOM_HALF_SIZE - 1);
+            if (cat.detourTime > 0) {
+                cat.detourTime -= dt;
+            } else {
+                const awayX = p[0] - pos[0];
+                const awayZ = p[2] - pos[2];
+                const awayLength = Math.hypot(awayX, awayZ) || 1;
+                cat.fleeDirection[0] = awayX / awayLength;
+                cat.fleeDirection[1] = awayZ / awayLength;
+            }
+            const direction = cat.detourTime > 0 ? cat.detourDirection : cat.fleeDirection;
+            p[0] += direction[0] * cat.fleeSpeed * dt;
+            p[2] += direction[1] * cat.fleeSpeed * dt;
             p[1] = cat.baseY;
-            if (catPositionBlocked(p[0], p[2])) {
-                p[0] = previousX;
-                p[2] = previousZ;
-                cat.fleeDirection[0] *= -1;
-                cat.fleeDirection[1] *= -1;
+            keepCatInsideRoom(cat, previousX, previousZ);
+            const movedX = p[0] - previousX;
+            const movedZ = p[2] - previousZ;
+            const movedDistance = Math.hypot(movedX, movedZ);
+            if (movedDistance > 0.001) {
+                cat.fleeDirection[0] = movedX / movedDistance;
+                cat.fleeDirection[1] = movedZ / movedDistance;
             }
             cat.fleeTime -= dt;
             cat.tParam += dt;
@@ -2455,6 +3075,7 @@ function update(time, dt) {
 
 function render() {
     renderer.render(scene, camera);
+    drawMinimap();
 }
 
 function resize({ displaySize: { width, height } }) {
