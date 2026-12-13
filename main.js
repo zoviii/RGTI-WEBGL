@@ -2054,6 +2054,33 @@ function catPositionBlocked(x, z) {
     return false;
 }
 
+function moveCatAlongWanderCurve(cat, dt) {
+    const position = cat.transform.translation;
+
+    if (!cat.wanderCurveActive) {
+        const bounds = cat.bounds ?? {
+            minX: -ROOM_HALF_SIZE + 1,
+            maxX: ROOM_HALF_SIZE - 1,
+            minZ: -ROOM_HALF_SIZE + 1,
+            maxZ: ROOM_HALF_SIZE - 1,
+        };
+        const radiusWithinBounds = (value, min, max) => (
+            Math.min(1.2, Math.max(0, Math.min(value - min, max - value) * 0.8))
+        );
+
+        cat.wanderCurveOrigin = [position[0], position[2]];
+        cat.wanderCurveRadiusX = radiusWithinBounds(position[0], bounds.minX, bounds.maxX);
+        cat.wanderCurveRadiusZ = radiusWithinBounds(position[2], bounds.minZ, bounds.maxZ);
+        cat.wanderCurvePhase = 0;
+        cat.wanderCurveActive = true;
+    }
+
+    cat.wanderCurvePhase += dt * 0.8;
+    // Podvojena frekvenca na osi Z oblikuje gladko osmico, ki se začne na trenutnem položaju.
+    position[0] = cat.wanderCurveOrigin[0] + cat.wanderCurveRadiusX * Math.sin(cat.wanderCurvePhase);
+    position[2] = cat.wanderCurveOrigin[1] + cat.wanderCurveRadiusZ * Math.sin(cat.wanderCurvePhase * 2);
+}
+
 function keepCatInsideRoom(cat, previousX, previousZ) {
     const position = cat.transform.translation;
     const bounds = cat.bounds ?? {
@@ -2908,6 +2935,10 @@ function update(time, dt) {
             continue;
         }
 
+        if (cat.aiState !== 'wander' || cat.personality === 'shy') {
+            cat.wanderCurveActive = false;
+        }
+
         cat.aiTimer -= dt;
         if (cat.aiTimer <= 0) {
             chooseCatAIState(cat, pos, {
@@ -2970,65 +3001,72 @@ function update(time, dt) {
         const previousZ = p[2];
         cat.tParam += dt;
 
-        switch (cat.type) {
-            case 'lineX': {
-                p[0] += cat.dir * cat.speed * dt;
-                if (p[0] > cat.maxX) {
-                    p[0] = cat.maxX;
-                    cat.dir = -1;
-                } else if (p[0] < cat.minX) {
-                    p[0] = cat.minX;
-                    cat.dir = 1;
+        const followsWanderCurve = cat.personality !== 'shy'
+            && cat.aiState === 'wander'
+            && (cat.type === 'lineX' || cat.type === 'lineZ' || cat.type === 'diag');
+        if (followsWanderCurve) {
+            moveCatAlongWanderCurve(cat, dt);
+        } else {
+            switch (cat.type) {
+                case 'lineX': {
+                    p[0] += cat.dir * cat.speed * dt;
+                    if (p[0] > cat.maxX) {
+                        p[0] = cat.maxX;
+                        cat.dir = -1;
+                    } else if (p[0] < cat.minX) {
+                        p[0] = cat.minX;
+                        cat.dir = 1;
+                    }
+                    break;
                 }
-                break;
-            }
-            case 'lineZ': {
-                p[2] += cat.dir * cat.speed * dt;
-                if (p[2] > cat.maxZ) {
-                    p[2] = cat.maxZ;
-                    cat.dir = -1;
-                } else if (p[2] < cat.minZ) {
-                    p[2] = cat.minZ;
-                    cat.dir = 1;
+                case 'lineZ': {
+                    p[2] += cat.dir * cat.speed * dt;
+                    if (p[2] > cat.maxZ) {
+                        p[2] = cat.maxZ;
+                        cat.dir = -1;
+                    } else if (p[2] < cat.minZ) {
+                        p[2] = cat.minZ;
+                        cat.dir = 1;
+                    }
+                    break;
                 }
-                break;
-            }
-            case 'circle': {
-                const angle = cat.tParam * cat.angularSpeed;
-                p[0] = cat.center[0] + Math.cos(angle) * cat.radius;
-                p[2] = cat.center[1] + Math.sin(angle) * cat.radius;
-                p[1] = cat.baseY;
-                break;
-            }
-            case 'diag': {
-                p[0] += cat.dirX * cat.speed * dt;
-                p[2] += cat.dirZ * cat.speed * dt;
+                case 'circle': {
+                    const angle = cat.tParam * cat.angularSpeed;
+                    p[0] = cat.center[0] + Math.cos(angle) * cat.radius;
+                    p[2] = cat.center[1] + Math.sin(angle) * cat.radius;
+                    p[1] = cat.baseY;
+                    break;
+                }
+                case 'diag': {
+                    p[0] += cat.dirX * cat.speed * dt;
+                    p[2] += cat.dirZ * cat.speed * dt;
 
-                if (p[0] > cat.maxX) {
-                    p[0] = cat.maxX;
-                    cat.dirX = -1;
-                } else if (p[0] < cat.minX) {
-                    p[0] = cat.minX;
-                    cat.dirX = 1;
-                }
+                    if (p[0] > cat.maxX) {
+                        p[0] = cat.maxX;
+                        cat.dirX = -1;
+                    } else if (p[0] < cat.minX) {
+                        p[0] = cat.minX;
+                        cat.dirX = 1;
+                    }
 
-                if (p[2] > cat.maxZ) {
-                    p[2] = cat.maxZ;
-                    cat.dirZ = -1;
-                } else if (p[2] < cat.minZ) {
-                    p[2] = cat.minZ;
-                    cat.dirZ = 1;
+                    if (p[2] > cat.maxZ) {
+                        p[2] = cat.maxZ;
+                        cat.dirZ = -1;
+                    } else if (p[2] < cat.minZ) {
+                        p[2] = cat.minZ;
+                        cat.dirZ = 1;
+                    }
+                    break;
                 }
-                break;
-            }
-            case 'jump': {
-                const angle = cat.tParam * cat.angularSpeed;
-                const cx = cat.circleCenter[0];
-                const cz = cat.circleCenter[1];
-                p[0] = cx + Math.cos(angle) * cat.circleRadius;
-                p[2] = cz + Math.sin(angle) * cat.circleRadius;
-                p[1] = cat.baseY;
-                break;
+                case 'jump': {
+                    const angle = cat.tParam * cat.angularSpeed;
+                    const cx = cat.circleCenter[0];
+                    const cz = cat.circleCenter[1];
+                    p[0] = cx + Math.cos(angle) * cat.circleRadius;
+                    p[2] = cz + Math.sin(angle) * cat.circleRadius;
+                    p[1] = cat.baseY;
+                    break;
+                }
             }
         }
 
