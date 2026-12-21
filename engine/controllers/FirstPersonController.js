@@ -42,7 +42,7 @@ export class FirstPersonController {
         doc.addEventListener('keydown', this.keydownHandler);
         doc.addEventListener('keyup', this.keyupHandler);
 
-        element.addEventListener('click', e => element.requestPointerLock());
+        element.addEventListener('click', e => this.requestPointerLock());
         doc.addEventListener('pointerlockchange', e => {
             if (doc.pointerLockElement === element) {
                 // Some browsers report the cursor movement used to enter pointer lock
@@ -52,6 +52,14 @@ export class FirstPersonController {
             } else {
                 doc.removeEventListener('pointermove', this.pointermoveHandler);
             }
+        });
+    }
+
+    requestPointerLock() {
+        const element = this.domElement;
+        const request = element.requestPointerLock({ unadjustedMovement: true });
+        request?.catch(error => {
+            if (error.name === 'NotSupportedError') element.requestPointerLock();
         });
     }
 

@@ -35,7 +35,8 @@ struct MaterialUniforms {
     baseFactor: vec4f,
     // Barvanje teksture: rgb = barva, a = moč (0 = brez barvanja, 1 = polno).
     tint: vec4f,
-    // x = unlit (1 = brez senčenja), y = alphaCutoff (0 = izklopljeno)
+    // x = unlit (1 = brez senčenja), y = alphaCutoff (0 = izklopljeno),
+    // z = velikost ploščice teksture v metrih (0 = UV iz mreže)
     flags: vec4f,
 }
 
@@ -74,7 +75,13 @@ fn fragment(input: FragmentInput) -> FragmentOutput {
 
     let lambert = max(dot(N, L), 0);
 
-    let texColor = textureSample(baseTexture, baseSampler, input.texcoords);
+    var uv = input.texcoords;
+    if (material.flags.z > 0) {
+        let horizontal = select(input.position.x, input.position.z, abs(N.x) > abs(N.z));
+        uv = vec2f(horizontal, -input.position.y) / material.flags.z;
+    }
+
+    let texColor = textureSample(baseTexture, baseSampler, uv);
     var materialColor = texColor * material.baseFactor;
 
     let luminance = dot(texColor.rgb, vec3f(0.299, 0.587, 0.114));

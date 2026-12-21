@@ -500,8 +500,8 @@ const CELLAR = {
     ceilingY: -0.25,
 };
 const CELLAR_STAIRS = {
-    minX: 14,
-    maxX: 18,
+    minX: 18,
+    maxX: ROOM_HALF_SIZE,
     minZ: CELLAR.minZ,
     maxZ: 14,
 };
@@ -670,11 +670,6 @@ function isOnBalcony(x, z) {
     return x < BALCONY_MAX_X && z < BALCONY_MAX_Z;
 }
 
-const foodMaterial = new Material({
-    baseTexture: cubeTexture,
-    baseFactor: [1, 0.85, 0.1, 1],
-});
-
 function createCubeModel(material) {
     const primitive = new Primitive({
         mesh: cubeMesh,
@@ -703,6 +698,7 @@ const tableLampModel = await loadFurnitureModel('lamp_table.glb');
 const chairModel = await loadFurnitureModel('chair_A_wood.glb');
 const tableModel = await loadFurnitureModel('table_low.glb');
 const rugModel = await loadFurnitureModel('rug_oval_B.glb');
+const catFoodModel = await loadFurnitureModel('macja_hrana.glb');
 
 const propMaterial = new Material({
     baseTexture: cubeTexture,
@@ -782,12 +778,12 @@ const foodItems = [];
 for (const [x, z] of foodPositions) {
     const food = new Entity();
     const foodTransform = new Transform({
-        translation: [x, 0.7, z],
+        translation: [x, 0.25, z],
         rotation: [0, 0, 0, 1],
-        scale: [0.35, 0.35, 0.35],
+        scale: [1.7, 1.7, 1.7],
     });
     food.addComponent(foodTransform);
-    food.addComponent(createCubeModel(foodMaterial));
+    food.addComponent(catFoodModel);
     scene.push(food);
     foodItems.push({ entity: food, transform: foodTransform, collected: false });
 }
@@ -879,15 +875,17 @@ function drawMinimap() {
         const bounds = { minX: -ROOM_HALF_SIZE, maxX: ROOM_HALF_SIZE, minZ: -ROOM_HALF_SIZE, maxZ: ROOM_HALF_SIZE };
         mapContext.fillText('HIŠA · ZGORNJE NADSTROPJE', 20, 26);
         drawMapRect(bounds, area, -22, -2, -22, 22, '#796650', '#d8c5a5');
+        drawMapRect(bounds, area, -22, BALCONY_MAX_X, -22, BALCONY_MAX_Z, '#4f6b5a', '#d8c5a5');
         drawMapRect(bounds, area, -2, 10, -22, 0, '#9c8058', '#d8c5a5');
         drawMapRect(bounds, area, -2, 10, 0, 22, '#80634c', '#d8c5a5');
         drawMapRect(bounds, area, 10, 22, -22, 22, '#5e5145', '#d8c5a5');
-        drawMapRect(bounds, area, 14, 18, -4, 14, '#b48b55', '#f0d7a4');
-        drawMapLabel(bounds, area, 'DNEVNA', -12, 0);
+        drawMapRect(bounds, area, CELLAR_STAIRS.minX, CELLAR_STAIRS.maxX, CELLAR_STAIRS.minZ, CELLAR_STAIRS.maxZ, '#b48b55', '#f0d7a4');
+        drawMapLabel(bounds, area, 'BALKON', -12, -16);
+        drawMapLabel(bounds, area, 'DNEVNA', -12, 6);
         drawMapLabel(bounds, area, 'KUHINJA', 4, -12);
         drawMapLabel(bounds, area, 'SPALNICA', 4, 6);
         drawMapLabel(bounds, area, 'HODNIK', 16, -14);
-        drawMapLabel(bounds, area, 'KLET', 16, 5);
+        drawMapLabel(bounds, area, 'KLET', 20, 5);
         drawMapRect(bounds, area, 13.2, 16.8, -22, -21.2, '#4e9a66');
         drawMapRect(bounds, area, 13.2, 16.8, 21.2, 22, '#4e9a66');
         drawPlayerMarker(bounds, area, position);
@@ -905,7 +903,7 @@ function drawMinimap() {
             mapContext.strokeStyle = 'rgba(40,25,15,0.7)';
             mapContext.stroke();
         }
-        drawMapLabel(bounds, area, 'STOPNICE', 16, 4);
+        drawMapLabel(bounds, area, 'STOPNICE', 20, 4);
         drawMapLabel(bounds, area, 'KLET', 11, 18);
         drawPlayerMarker(bounds, area, position);
     } else {
@@ -1345,9 +1343,14 @@ const cellarWallHeight = CELLAR.ceilingY - CELLAR.floorY;
 const cellarWallHalfY = cellarWallHeight / 2;
 const cellarWallY = CELLAR.floorY + cellarWallHalfY;
 const cellarWallMaterial = new Material({
-    baseTexture: cubeTexture,
-    baseFactor: [0.42, 0.3, 0.2, 1],
+    baseTexture: new Texture({
+        image: await imageLoader.load(new URL('./textures/klet.jpg', import.meta.url)),
+        sampler: floorSampler,
+        isSRGB: true,
+    }),
+    baseFactor: [1.6, 1.6, 1.6, 1],
 });
+cellarWallMaterial.worldTileSize = 4;
 addFurniturePart(
     [CELLAR.minX, cellarWallY, cellarCenterZ],
     [0.25, cellarWallHalfY, cellarHalfZ],
@@ -1362,6 +1365,7 @@ for (const [minX, maxX] of [
     [CELLAR.minX, CELLAR_STAIRS.minX],
     [CELLAR_STAIRS.maxX, CELLAR.maxX],
 ]) {
+    if (maxX <= minX) continue;
     addFurniturePart(
         [(minX + maxX) / 2, cellarWallY, CELLAR.minZ],
         [(maxX - minX) / 2, cellarWallHalfY, 0.25],
@@ -1402,7 +1406,7 @@ const stairRailRotation = [
     0,
     Math.cos(stairRailAngle / 2),
 ];
-for (const x of [CELLAR_STAIRS.minX - 0.2, CELLAR_STAIRS.maxX + 0.2]) {
+for (const x of [CELLAR_STAIRS.minX - 0.2]) {
     const rail = new Entity();
     rail.addComponent(new Transform({
         translation: [
@@ -1944,14 +1948,14 @@ function spawnHouseCats() {
         cat.speed = 2.0;
     });
 
-    spawnHouseCat([20, 1, 8], (cat) => {
+    spawnHouseCat([12.5, 1, 8], (cat) => {
         cat.name = 'Lilija';
         cat.type = 'diag';
-        cat.minX = 19;
-        cat.maxX = 21;
+        cat.minX = 11.5;
+        cat.maxX = 13.5;
         cat.minZ = 3;
         cat.maxZ = 20;
-        cat.bounds = { minX: 18.5, maxX: 21.5, minZ: 2, maxZ: 21 };
+        cat.bounds = { minX: 11, maxX: 14.5, minZ: 2, maxZ: 21 };
         cat.speed = 1.6;
         cat.dirX = -1;
         cat.dirZ = 1;
@@ -2027,6 +2031,7 @@ function swingFrontDoorOpen() {
     ];
     // nova tabela, ker je halfSize ista tabela kot transform.scale
     frontDoor.collider.halfSize = [halfThickness, halfHeight, halfWidth];
+    navGrid = null;
 }
 
 function tryOpenFrontDoor() {
@@ -2418,17 +2423,12 @@ function reanchorCatPattern(cat) {
     }
 }
 
-// Mrežo za iskanje poti se gradi največ enkrat na sekundo, ker se predmeti
-// lahko premaknejo (mačke jih prevrnejo), vsak frame pa bi bilo preveč.
+// Mreža za iskanje poti. Gradnja traja nekaj ms, zato jo zgradim enkrat. Stene se spremenijo
+// samo ob odprtju vhodnih vrat (podrti predmeti se le zavrtijo, collider pa rotacijo ignorira).
 let navGrid = null;
-let navGridTime = -Infinity;
 
 function getNavGrid() {
-    const now = performance.now();
-    if (!navGrid || now - navGridTime > 1000) {
-        navGrid = buildNavGrid(catPositionBlocked, ROOM_HALF_SIZE);
-        navGridTime = now;
-    }
+    navGrid ??= buildNavGrid(catPositionBlocked, ROOM_HALF_SIZE);
     return navGrid;
 }
 

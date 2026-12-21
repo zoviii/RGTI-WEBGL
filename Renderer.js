@@ -38,12 +38,23 @@ const vertexBufferLayout = {
     ],
 };
 
+const NO_TINT = [0, 0, 0, 0];
+
+function sameValues(a, b) {
+    for (let i = 0; i < a.length; i++) {
+        if (a[i] !== b[i]) return false;
+    }
+    return true;
+}
+
 export class Renderer extends BaseRenderer {
 
     constructor(canvas) {
         super(canvas);
         // barva ozadja, vidi se samo tam, kjer ni geometrije (nebo nad balkonom)
         this.clearColor = [1, 1, 1, 1];
+        // baseFactor (vec4) + tint (vec4) + flags (vec4), ponovno uporabljena tabela
+        this.materialUniforms = new Float32Array(12);
     }
 
     async initialize() {
@@ -114,7 +125,9 @@ export class Renderer extends BaseRenderer {
             ],
         });
 
-        const gpuObjects = { modelUniformBuffer, modelBindGroup };
+        // NaN se ne ujema z ničemer, zato se prvi frame vedno zapiše.
+        const lastModelMatrix = new Float32Array(16).fill(NaN);
+        const gpuObjects = { modelUniformBuffer, modelBindGroup, lastModelMatrix };
         this.gpuObjects.set(entity, gpuObjects);
         return gpuObjects;
     }
@@ -194,7 +207,8 @@ export class Renderer extends BaseRenderer {
             ],
         });
 
-        const gpuObjects = { materialUniformBuffer, materialBindGroup };
+        const lastUniforms = new Float32Array(12).fill(NaN);
+        const gpuObjects = { materialUniformBuffer, materialBindGroup, lastUniforms };
         this.gpuObjects.set(material, gpuObjects);
         return gpuObjects;
     }
@@ -250,15 +264,23 @@ export class Renderer extends BaseRenderer {
     }
 
     renderEntity(entity) {
-        const modelMatrix = getGlobalModelMatrix(entity);
-        const normalMatrix = mat4.normalFromMat4(mat4.create(), modelMatrix);
+        const models = entity.getComponentsOfType(Model);
+        if (models.length === 0) return;
 
-        const { modelUniformBuffer, modelBindGroup } = this.prepareEntity(entity);
-        this.device.queue.writeBuffer(modelUniformBuffer, 0, modelMatrix);
-        this.device.queue.writeBuffer(modelUniformBuffer, 64, normalMatrix);
+        const modelMatrix = getGlobalModelMatrix(entity);
+        const { modelUniformBuffer, modelBindGroup, lastModelMatrix } = this.prepareEntity(entity);
+
+        // Večina scene je statična, zato matriki pošljem na GPU samo, ko se spremenita.
+        // Vsak writeBuffer gre v GPU proces, pri ~1000 objektih je to glavni strošek frama.
+        if (!sameValues(lastModelMatrix, modelMatrix)) {
+            const normalMatrix = mat4.normalFromMat4(mat4.create(), modelMatrix);
+            this.device.queue.writeBuffer(modelUniformBuffer, 0, modelMatrix);
+            this.device.queue.writeBuffer(modelUniformBuffer, 64, normalMatrix);
+            lastModelMatrix.set(modelMatrix);
+        }
         this.renderPass.setBindGroup(1, modelBindGroup);
 
-        for (const model of entity.getComponentsOfType(Model)) {
+        for (const model of models) {
             this.renderModel(model);
         }
     }
@@ -270,9 +292,19 @@ export class Renderer extends BaseRenderer {
     }
 
     renderPrimitive(primitive) {
-        const { materialUniformBuffer, materialBindGroup } = this.prepareMaterial(primitive.material);
-        const { baseFactor, tint = [0, 0, 0, 0], unlit = false, alphaCutoff = 0 } = primitive.material;
-        this.device.queue.writeBuffer(materialUniformBuffer, 0, new Float32Array([...baseFactor, ...tint, unlit ? 1 : 0, alphaCutoff, 0, 0,]));
+        const { materialUniformBuffer, materialBindGroup, lastUniforms } = this.prepareMaterial(primitive.material);
+        const { baseFactor, tint = NO_TINT, unlit = false, alphaCutoff = 0, worldTileSize = 0 } = primitive.material;
+        const uniforms = this.materialUniforms;
+        uniforms.set(baseFactor, 0);
+        uniforms.set(tint, 4);
+        uniforms[8] = unlit ? 1 : 0;
+        uniforms[9] = alphaCutoff;
+        uniforms[10] = worldTileSize;
+        // tint se spreminja (barva mačke ob ujetju), ostalo je večinoma statično
+        if (!sameValues(lastUniforms, uniforms)) {
+            this.device.queue.writeBuffer(materialUniformBuffer, 0, uniforms);
+            lastUniforms.set(uniforms);
+        }
         this.renderPass.setBindGroup(2, materialBindGroup);
 
         const { vertexBuffer, indexBuffer } = this.prepareMesh(primitive.mesh, vertexBufferLayout);
