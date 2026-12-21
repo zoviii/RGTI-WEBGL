@@ -418,6 +418,7 @@ restartButton.addEventListener('click', () => {
 let totalCats = 0;
 let caughtCats = 0;
 let hasFrontDoorKey = false;
+let keyVisible = false;
 let houseUnlocked = false;
 let houseCatsSpawned = false;
 
@@ -864,12 +865,14 @@ function drawMinimap() {
         drawMapRect(bounds, area, bounds.minX, bounds.maxX, bounds.minZ, bounds.maxZ, '#456b38', '#d2bd8c');
         drawMapRect(bounds, area, bounds.minX, bounds.maxX, FRONT_DOOR_Z - 2, FRONT_DOOR_Z, '#665141', '#d5c7a6');
         drawMapLabel(bounds, area, 'HIŠA', FRONT_DOOR_X, FRONT_DOOR_Z - 1);
-        const [keyX, keyY] = mapPoint(bounds, area, keyPosition[0], keyPosition[2]);
-        mapContext.beginPath();
-        mapContext.arc(keyX, keyY, 4, 0, Math.PI * 2);
-        mapContext.fillStyle = '#ffd43b';
-        mapContext.fill();
-        drawMapLabel(bounds, area, 'KLJUČ', keyPosition[0], keyPosition[2] + 2.2);
+        if (keyVisible && !hasFrontDoorKey) {
+            const [keyX, keyY] = mapPoint(bounds, area, keyPosition[0], keyPosition[2]);
+            mapContext.beginPath();
+            mapContext.arc(keyX, keyY, 4, 0, Math.PI * 2);
+            mapContext.fillStyle = '#ffd43b';
+            mapContext.fill();
+            drawMapLabel(bounds, area, 'KLJUČ', keyPosition[0], keyPosition[2] + 2.2);
+        }
         drawPlayerMarker(bounds, area, position);
     } else if (mapType === 'house') {
         const bounds = { minX: -ROOM_HALF_SIZE, maxX: ROOM_HALF_SIZE, minZ: -ROOM_HALF_SIZE, maxZ: ROOM_HALF_SIZE };
@@ -1552,6 +1555,19 @@ const keyEntities = [
     addDecor([keyPosition[0] + 0.62, keyPosition[1] - 0.11, keyPosition[2]], [0.08, 0.11, 0.06], keyMaterial),
 ];
 
+// ključ se na začetku ne vidi, pokaže se šele ko odložiš Pika
+for (const entity of keyEntities) {
+    const index = scene.indexOf(entity);
+    if (index !== -1) scene.splice(index, 1);
+}
+
+function showKey() {
+    keyVisible = true;
+    for (const entity of keyEntities) {
+        scene.push(entity);
+    }
+}
+
 // =========================
 //  KOLIDERJI MAČK IN SOB
 // =========================
@@ -2002,6 +2018,7 @@ function tryCollectFood() {
 
 function tryCollectFrontDoorKey() {
     if (gameState !== 'playing' || hasFrontDoorKey) return false;
+    if (!keyVisible) return false;
 
     const position = camera.getComponentOfType(Transform).translation;
     const dx = position[0] - keyPosition[0];
@@ -2578,6 +2595,12 @@ function dropHeldCat() {
     setDropZoneColor(dropZone, [0.2, 1, 0.2]);
     setStatus(heldCat.name + ' je varno odložena!', [1040, 0.16, 'triangle']);
     if (heldCat.partner) heldCat.partner.followHeld = false;
+
+    // Ko se odloži piko, se pokaže ključ in lahko gremo v hišo
+    if (heldCat.name === 'Piko' && !keyVisible) {
+        showKey();
+    }
+
     heldCat = null;
     holdTimeRemaining = 0;
     updateHoldTimer();
