@@ -1870,7 +1870,12 @@ function spawnHouseCats() {
         cat.type = 'lineX';
         cat.minX = 0;
         cat.maxX = 2;
-        cat.bounds = { minX: 0, maxX: 2, minZ: 16, maxZ: 20 };
+        cat.bounds = {
+            minX: -ROOM_HALF_SIZE + 1,
+            maxX: ROOM_HALF_SIZE - 1,
+            minZ: -ROOM_HALF_SIZE + 1,
+            maxZ: ROOM_HALF_SIZE - 1,
+        };
         cat.speed = 1.7;
     });
 
@@ -2009,6 +2014,21 @@ function tryCollectFrontDoorKey() {
     return true;
 }
 
+// Vrata se odprejo navznoter okoli tečaja na levem robu.
+function swingFrontDoorOpen() {
+    const [halfWidth, halfHeight, halfThickness] = frontDoor.collider.halfSize;
+    const hingeX = FRONT_DOOR_X - halfWidth;
+
+    frontDoor.transform.rotation = [0, -Math.SQRT1_2, 0, Math.SQRT1_2];
+    frontDoor.transform.translation = [
+        hingeX + halfThickness,
+        frontDoor.transform.translation[1],
+        FRONT_DOOR_Z + halfWidth,
+    ];
+    // nova tabela, ker je halfSize ista tabela kot transform.scale
+    frontDoor.collider.halfSize = [halfThickness, halfHeight, halfWidth];
+}
+
 function tryOpenFrontDoor() {
     if (gameState !== 'playing' || houseUnlocked) return false;
 
@@ -2023,8 +2043,7 @@ function tryOpenFrontDoor() {
     }
 
     houseUnlocked = true;
-    frontDoor.collider.enabled = false;
-    frontDoor.transform.rotation = [0, Math.sin(Math.PI / 4), 0, Math.cos(Math.PI / 4)];
+    swingFrontDoorOpen();
     spawnHouseCats();
     setStatus('Vrata so odklenjena. Vstopi v hišo!', [1040, 0.16, 'triangle']);
     showBanner('Dobrodošel doma — zdaj poišči še preostale mačke.', [1040, 0.16, 'triangle'], 5);
@@ -2036,6 +2055,12 @@ const CAT_BODY_TOP = 1.7;
 
 function catPositionBlocked(x, z) {
     const catRadius = 0.65;
+
+    // odprtina stopnic v klet nima tal
+    if (x > CELLAR_STAIRS.minX - catRadius && x < CELLAR_STAIRS.maxX + catRadius
+        && z > CELLAR_STAIRS.minZ - catRadius && z < CELLAR_STAIRS.maxZ + catRadius) {
+        return true;
+    }
 
     for (const collider of colliders) {
         if (!collider.enabled || !collider.isWall) continue;
@@ -2299,14 +2324,16 @@ const SHY_COVER_SEE_DISTANCE = 15;
 
 // Skrivališča sramežljive mačke [x, z]
 const SHY_HIDING_SPOTS = [
-    [-0.9, 0],
-    [-3.1, 0],
-    [0.9, 16],
-    [-0.9, -16],
-    [9.1, -7],
-    [17, 19.8],
-    [-17, 20.3],
-    [-20, -11.6],
+    // balkon
+    [-20, -11.6], [-20.5, -20.5],
+    // dnevna soba
+    [-18.5, 9.5], [-20.5, 20.5], [-3.5, 20.5],
+    // kuhinja
+    [-1, -20.5], [8.5, -20.5], [8.5, -1.5],
+    // spalnica
+    [3.5, 14], [8.5, 20.5], [-1, 1],
+    // hodnik
+    [11, -20.5], [11, 20.5], [20.5, -20.5],
 ];
 
 // Za preizkušanje: zelena kocka pokaže izbrano skrivališče.
