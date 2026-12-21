@@ -77,8 +77,12 @@ fn fragment(input: FragmentInput) -> FragmentOutput {
 
     var uv = input.texcoords;
     if (material.flags.z > 0) {
-        let horizontal = select(input.position.x, input.position.z, abs(N.x) > abs(N.z));
-        uv = vec2f(horizontal, -input.position.y) / material.flags.z;
+        if (abs(N.y) > abs(N.x) && abs(N.y) > abs(N.z)) {
+            uv = input.position.xz / material.flags.z;
+        } else {
+            let horizontal = select(input.position.x, input.position.z, abs(N.x) > abs(N.z));
+            uv = vec2f(horizontal, -input.position.y) / material.flags.z;
+        }
     }
 
     let texColor = textureSample(baseTexture, baseSampler, uv);

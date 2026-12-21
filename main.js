@@ -1329,6 +1329,66 @@ addDecor(
     facadeMaterial,
 );
 
+// Fasada še na ostalih zunanjih stenah (prej je bila samo pri balkonu)
+facadeMaterial.worldTileSize = 8;
+
+function addFacadePanel(minX, maxX, minY, maxY, minZ, maxZ) {
+    addDecor(
+        [(minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2],
+        [(maxX - minX) / 2, (maxY - minY) / 2, (maxZ - minZ) / 2],
+        facadeMaterial,
+    );
+}
+
+const facadeOut = houseEdge + 2 * FACADE_DEPTH;
+// spredaj, z odprtino za vhodna vrata
+addFacadePanel(dividerWest - 2 * FACADE_DEPTH, FRONT_DOOR_MIN_X, FLOOR_BOTTOM, ROOM_HEIGHT, -facadeOut, -houseEdge);
+addFacadePanel(FRONT_DOOR_MAX_X, facadeOut, FLOOR_BOTTOM, ROOM_HEIGHT, -facadeOut, -houseEdge);
+addFacadePanel(FRONT_DOOR_MIN_X, FRONT_DOOR_MAX_X, frontDoorLintelBottom, ROOM_HEIGHT, -facadeOut, -houseEdge);
+// zadaj, z odprtino za zadnja vrata
+addFacadePanel(-facadeOut, BACK_DOOR_MIN_X, FLOOR_BOTTOM, ROOM_HEIGHT, houseEdge, facadeOut);
+addFacadePanel(BACK_DOOR_MAX_X, facadeOut, FLOOR_BOTTOM, ROOM_HEIGHT, houseEdge, facadeOut);
+addFacadePanel(BACK_DOOR_MIN_X, BACK_DOOR_MAX_X, 6.4, ROOM_HEIGHT, houseEdge, facadeOut);
+// levo (samo severno od balkona) in desno
+addFacadePanel(-facadeOut, -houseEdge, FLOOR_BOTTOM, ROOM_HEIGHT, balconyWallSouth, facadeOut);
+addFacadePanel(houseEdge, facadeOut, FLOOR_BOTTOM, ROOM_HEIGHT, -facadeOut, facadeOut);
+
+// =========================
+//  STREHA
+// =========================
+const roofMaterial = new Material({
+    baseTexture: wallTexture,
+    baseFactor: [1.2, 0.5, 0.35, 1],
+});
+const ROOF_RISE = 7;
+const roofOverhang = 1;
+const roofRun = houseEdge + roofOverhang;
+const roofAngle = Math.atan2(ROOF_RISE, roofRun);
+const roofHalfLength = Math.hypot(roofRun, ROOF_RISE) / 2 + 0.3;
+
+for (const side of [-1, 1]) {
+    const roofPart = addDecor(
+        [0, ROOM_HEIGHT + ROOF_RISE / 2, side * roofRun / 2],
+        [houseEdge + roofOverhang, 0.2, roofHalfLength],
+        roofMaterial,
+    );
+    const angle = side * roofAngle;
+    roofPart.getComponentOfType(Transform).rotation = [Math.sin(angle / 2), 0, 0, Math.cos(angle / 2)];
+}
+
+const gableSteps = 20;
+const gableStepHeight = ROOF_RISE / gableSteps;
+for (const side of [-1, 1]) {
+    for (let i = 0; i < gableSteps - 1; i++) {
+        const halfWidth = houseEdge * (1 - (i + 1) / gableSteps);
+        addDecor(
+            [side * (facadeOut - 0.25), ROOM_HEIGHT + (i + 0.5) * gableStepHeight, 0],
+            [0.25, gableStepHeight / 2, halfWidth],
+            facadeMaterial,
+        );
+    }
+}
+
 for (let x = CELLAR.minX; x < CELLAR.maxX; x += tileSize) {
     for (let z = CELLAR.minZ; z < CELLAR.maxZ; z += tileSize) {
         const floorTile = new Entity();
@@ -1465,6 +1525,51 @@ ground.addComponent(new Model({
     primitives: [new Primitive({ mesh: groundMesh, material: groundMaterial })],
 }));
 scene.push(ground);
+
+// =========================
+//  HRIB
+// =========================
+// Hiša stoji na robu hriba: vzhodni del (dvorišči in klet) je na višini tal hiše,
+// proti zahodu (pod balkonom) pa se teren spusti do trave spodaj.
+const hillMaterial = new Material({
+    baseTexture: grassTexture,
+    baseFactor: [1, 1, 1, 1],
+});
+hillMaterial.worldTileSize = GROUND_SIZE / GROUND_REPEAT;
+
+const HILL_TOP = FLOOR_TOP - 0.1;
+const HILL_EDGE_X = 2;
+const HILL_BOTTOM = GROUND_Y - 0.5;
+const groundEdge = GROUND_SIZE / 2;
+
+function addHillBox(minX, maxX, minZ, maxZ) {
+    addDecor(
+        [(minX + maxX) / 2, (HILL_TOP + HILL_BOTTOM) / 2, (minZ + maxZ) / 2],
+        [(maxX - minX) / 2, (HILL_TOP - HILL_BOTTOM) / 2, (maxZ - minZ) / 2],
+        hillMaterial,
+    );
+}
+
+// damo plošče okoli hišče
+addHillBox(HILL_EDGE_X, groundEdge, -groundEdge, -houseEdge);
+addHillBox(HILL_EDGE_X, groundEdge, houseEdge, groundEdge);
+addHillBox(houseEdge, groundEdge, -houseEdge, houseEdge);
+
+// nagnjena plošča proti dolini
+const slopeRun = 14;
+const slopeDrop = HILL_TOP - HILL_BOTTOM;
+const slopeAngle = Math.atan2(slopeDrop, slopeRun);
+const slopeThickness = 0.3;
+const slope = addDecor(
+    [
+        HILL_EDGE_X - slopeRun / 2 + Math.sin(slopeAngle) * slopeThickness,
+        (HILL_TOP + HILL_BOTTOM) / 2 - Math.cos(slopeAngle) * slopeThickness,
+        0,
+    ],
+    [Math.hypot(slopeRun, slopeDrop) / 2, slopeThickness, groundEdge],
+    hillMaterial,
+);
+slope.getComponentOfType(Transform).rotation = [0, 0, Math.sin(slopeAngle / 2), Math.cos(slopeAngle / 2)];
 
 // Vhod je sprva zaprt; ključ ga odpre in omogoči prehod v hišo.
 const doorMaterial = new Material({
