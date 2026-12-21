@@ -31,6 +31,7 @@ import {
 } from './CatAI.js';
 import { canSeeCat, findCoverSpot } from './Visibility.js';
 import { buildNavGrid } from './Pathfinding.js';
+import { Inventory, createHotbar, updateHotbar } from './Inventory.js';
 
 const canvas = document.querySelector('canvas');
 const renderer = new Renderer(canvas);
@@ -97,7 +98,7 @@ document.body.appendChild(holdTimerEl);
 const statusEl = document.createElement('div');
 statusEl.style.position = 'fixed';
 statusEl.style.left = '50%';
-statusEl.style.bottom = '24px';
+statusEl.style.bottom = '84px';
 statusEl.style.transform = 'translateX(-50%)';
 statusEl.style.padding = '8px 14px';
 statusEl.style.background = 'rgba(0, 0, 0, 0.65)';
@@ -398,10 +399,15 @@ endOverlay.appendChild(endText);
 endOverlay.appendChild(restartButton);
 document.body.appendChild(endOverlay);
 
+// inventory
+const inventory = new Inventory(5);
+const hotbar = createHotbar(inventory);
+
 // gumbi
 startButton.addEventListener('click', () => {
     gameState = 'playing';
     startOverlay.style.display = 'none';
+    hotbar.canvas.style.display = 'block';
     audioContext = new (window.AudioContext || window.webkitAudioContext)();
     setStatus('Poišči ključ v dvorišču. Pritisni E, da ga pobereš.');
     showBanner('Najprej poišči ključ za vhodna vrata.', [660, 0.16, 'triangle'], 5);
@@ -753,7 +759,6 @@ function addInteractiveProp(name, position, scale, material = propMaterial) {
 
 addInteractiveProp('vaza', [6, 0.8, -16], [0.6, 0.8, 0.6]);
 addInteractiveProp('svetilka', [-5, 1.2, 7], [0.45, 1.2, 0.45]);
-addInteractiveProp('skatla', [20, 0.7, -16], [1.2, 0.7, 1.2], boxMaterial);
 addInteractiveProp('nova skatla', [-19, 0.45, 16], [0.8, 0.45, 0.8], boxMaterial);
 
 const laserMaterial = new Material({
@@ -788,6 +793,43 @@ for (const [x, z] of foodPositions) {
     scene.push(food);
     foodItems.push({ entity: food, transform: foodTransform, collected: false });
 }
+
+// Ikona za inventar:
+function createItemIcon(model) {
+    const frontMaterial = model.primitives.find(primitive => primitive.material.baseTexture).material;
+    const sideMaterial = model.primitives.find(primitive => !primitive.material.baseTexture).material;
+    const [r, g, b] = sideMaterial.baseFactor.map(value => Math.round(value * 255));
+
+    const icon = document.createElement('canvas');
+    icon.width = 64;
+    icon.height = 64;
+    const context = icon.getContext('2d');
+
+    // desna stranica
+    context.fillStyle = `rgb(${r}, ${g}, ${b})`;
+    context.beginPath();
+    context.moveTo(50, 22);
+    context.lineTo(60, 14);
+    context.lineTo(60, 46);
+    context.lineTo(50, 54);
+    context.closePath();
+    context.fill();
+
+    // vrh je malo svetlejši
+    context.fillStyle = `rgb(${r + 50}, ${g + 50}, ${b + 50})`;
+    context.beginPath();
+    context.moveTo(6, 22);
+    context.lineTo(16, 14);
+    context.lineTo(60, 14);
+    context.lineTo(50, 22);
+    context.closePath();
+    context.fill();
+
+    // sprednja stran s sliko
+    context.drawImage(frontMaterial.baseTexture.image, 6, 22, 44, 32);
+    return icon;
+}
+const foodIcon = createItemIcon(catFoodModel);
 
 // =========================
 //  JUMP FIZIKA
@@ -1022,7 +1064,7 @@ const BED_TOP = 1.1;
 const dropZonePositions = [
     [FRONT_DOOR_X, -40],
     [4, 10, { y: BED_TOP, halfSize: [1.4, 1.8], reach: 3.2 }],
-    [19, -15], [-16, 15], [-8, 8],
+    [20, -11], [-16, 15], [-8, 8],
     [4, 15], [4, -11, { y: TABLE_TOP, halfSize: [1.3, 0.9], reach: 3.2 }],
     [-15, -3], [20, 17],
 ];
@@ -1132,6 +1174,10 @@ addFurniturePart([4, 0.55, 10], [2.5, 0.55, 3], bedMaterial);
 addFurniturePart([4, 1.25, 13], [2.5, 0.85, 0.25], sofaMaterial);
 addFurniturePart([8, 0.45, 16], [0.7, 0.45, 0.7], boxMaterial);
 
+for (let i = 0; i < 4; i++) {
+    addFurniturePart([20.9, FLOOR_TOP + 0.7, -20.45 + i * 2.1], [0.6, 0.7, 1.05], boxMaterial);
+}
+
 // =========================
 //  STROP + STENE
 // =========================
@@ -1228,11 +1274,19 @@ function addDivider(translation, scale) {
 // hodnik pa poteka ob vzhodni steni do vhodnih vrat.
 const dividerHalfThickness = 0.35;
 for (const x of [-2, 10]) {
-    addDivider([x, ROOM_HEIGHT / 2, -18], [dividerHalfThickness, ROOM_HEIGHT / 2, 4]);
-    addDivider([x, ROOM_HEIGHT / 2, -1], [dividerHalfThickness, ROOM_HEIGHT / 2, 9]);
+    if (x === 10) {
+        addDivider([x, ROOM_HEIGHT / 2, -18], [dividerHalfThickness, ROOM_HEIGHT / 2, 4]);
+        addDivider([x, ROOM_HEIGHT / 2, -1], [dividerHalfThickness, ROOM_HEIGHT / 2, 9]);
+    }
+    else {
+        addDivider([x, ROOM_HEIGHT / 2, BALCONY_MAX_Z - 6], [dividerHalfThickness, ROOM_HEIGHT / 2, 6]);
+        addDivider([x , ROOM_HEIGHT / 2, BALCONY_MAX_Z + 11], [dividerHalfThickness, ROOM_HEIGHT / 2, 7]);
+    }
     addDivider([x, ROOM_HEIGHT / 2, 17], [dividerHalfThickness, ROOM_HEIGHT / 2, 5]);
 }
 addDivider([4, ROOM_HEIGHT / 2, 0], [6 - dividerHalfThickness, ROOM_HEIGHT / 2, dividerHalfThickness]);
+//addDivider([BALCONY_MAX_X, ROOM_HEIGHT / 2, -11.2], [0.35, ROOM_HEIGHT / 2, 0.8]);
+
 
 // =========================
 //  BALKON
@@ -1254,7 +1308,7 @@ const lintelHalfY = (ROOM_HEIGHT - BALCONY_DOOR_TOP) / 2;
 addFurniturePart([doorCenterX, BALCONY_DOOR_TOP + lintelHalfY, BALCONY_WALL_Z], [doorHalfX, lintelHalfY, BALCONY_WALL_HALF],);
 
 // stena med vrati in balkonom
-addDivider([BALCONY_MAX_X, ROOM_HEIGHT / 2, -11.2], [0.35, ROOM_HEIGHT / 2, 0.8]);
+//addDivider([BALCONY_MAX_X, ROOM_HEIGHT / 2, -11.2], [0.35, ROOM_HEIGHT / 2, 0.8]);
 
 // Dodana fasada, da se da pobarvat
 const FACADE_DEPTH = 0.02;
@@ -2004,13 +2058,13 @@ function spawnHouseCats() {
         cat.speed = 1.7;
     });
 
-    spawnHouseCat([20, 1, -14], (cat) => {
+    spawnHouseCat([19, 1, -16], (cat) => {
         cat.name = 'Sebastijan Veliki';
         cat.hidden = true;
         cat.type = 'lineZ';
-        cat.minZ = -18;
-        cat.maxZ = -10;
-        cat.bounds = { minX: 18.5, maxX: 21.5, minZ: -19, maxZ: -8 };
+        cat.minZ = -20;
+        cat.maxZ = -14;
+        cat.bounds = { minX: 17.5, maxX: 19.7, minZ: -21, maxZ: -13 };
         cat.speed = 1.8;
     });
 
@@ -2094,9 +2148,9 @@ let holdTimeRemaining = 0;
 const HOLD_TIME_LIMIT = 10;
 let catAttractionActive = false;
 
-// Hrana se pobere samo, ko smo dovolj blizu. Po pobiranju začnejo mačke prihajati.
+// Hrana se pobere samo, ko smo dovolj blizu. Pobrana gre v inventar.
 function tryCollectFood() {
-    if (heldCat || catAttractionActive) return false;
+    if (heldCat) return false;
 
     const playerPosition = camera.getComponentOfType(Transform).translation;
     const collectRadiusSq = 4;
@@ -2108,13 +2162,18 @@ function tryCollectFood() {
         const dz = playerPosition[2] - food.transform.translation[2];
         if (dx * dx + dz * dz > collectRadiusSq) continue;
 
+        if (!inventory.add({ type: 'food', name: 'Hrana', icon: foodIcon })) {
+            setStatus('Inventar je poln.', [220, 0.1, 'sine']);
+            return true;
+        }
+
         food.collected = true;
         const foodIndex = scene.indexOf(food.entity);
         if (foodIndex !== -1) {
             scene.splice(foodIndex, 1);
         }
-        catAttractionActive = true;
-        setStatus('Hrana pobrana. Mačke prihajajo k tebi!', [660, 0.16, 'triangle']);
+        updateHotbar(hotbar, inventory);
+        setStatus('Hrana pobrana. Ko je izbrana, mačke prihajajo k tebi.', [660, 0.16, 'triangle']);
         return true;
     }
 
@@ -2460,7 +2519,7 @@ const SHY_HIDING_SPOTS = [
     // spalnica
     [3.5, 14], [8.5, 20.5], [-1, 1],
     // hodnik
-    [11, -20.5], [11, 20.5], [20.5, -20.5],
+    [11, -20.5], [11, 20.5], [19.5, -20.5],
 ];
 
 // Za preizkušanje: zelena kocka pokaže izbrano skrivališče.
@@ -2649,17 +2708,25 @@ function updateShyCatFrame(cat, eye, lookDirection, isCrouching, isSprinting, dt
     return true;
 }
 
+// pozicija mačke v roki
+function getHeldPosition() {
+    const camT = camera.getComponentOfType(Transform);
+    const direction = getLookDirection();
+    const heldDistance = 1.6;
+    return [
+        camT.translation[0] + direction[0] * heldDistance,
+        camT.translation[1] - 0.25 + direction[1] * heldDistance,
+        camT.translation[2] + direction[2] * heldDistance,
+    ];
+}
+
 function updateHeldCat() {
     if (!heldCat) return;
 
     const camT = camera.getComponentOfType(Transform);
-    const direction = getLookDirection();
-    const heldDistance = 1.6;
     const timeLimit = heldCat.holdTimeLimit ?? HOLD_TIME_LIMIT;
     const urgency = 1 - Math.max(0, holdTimeRemaining / timeLimit);
-    const catX = camT.translation[0] + direction[0] * heldDistance;
-    const catY = camT.translation[1] - 0.25 + direction[1] * heldDistance;
-    const catZ = camT.translation[2] + direction[2] * heldDistance;
+    const [catX, catY, catZ] = getHeldPosition();
 
     heldCat.transform.translation[0] = catX;
     heldCat.transform.translation[1] = catY;
@@ -2768,6 +2835,11 @@ function tryCatchCat() {
         if (distSq < catchRadiusSq) {
             cat.state = 'held';
             heldCat = cat;
+            // če je bila izbrana hrana, se porabi
+            if (catAttractionActive) {
+                inventory.removeSelected();
+                updateHotbar(hotbar, inventory);
+            }
             catAttractionActive = false;
             cat.angryTime = 0;
             cat.missedAttempts = 0;
@@ -2817,6 +2889,10 @@ window.addEventListener('keydown', (e) => {
         if (tryCollectFrontDoorKey() || tryOpenFrontDoor()) return;
         tryCatchCat();
     }
+    if (e.code.startsWith('Digit') && gameState === 'playing') {
+        inventory.select(Number(e.code.slice(5)) - 1);
+        updateHotbar(hotbar, inventory);
+    }
     if (e.code === 'KeyL' && gameState === 'playing') {
         laserActive = !laserActive;
         for (const cat of cats) {
@@ -2824,6 +2900,13 @@ window.addEventListener('keydown', (e) => {
         }
         setStatus(laserActive ? 'Laserski kazalec je vklopljen.' : 'Laserski kazalec je izklopljen.', [laserActive ? 740 : 300, 0.1, 'sine']);
     }
+});
+
+// kolešček miške menja izbrano mesto v inventarju
+window.addEventListener('wheel', (e) => {
+    if (gameState !== 'playing') return;
+    inventory.scroll(Math.sign(e.deltaY));
+    updateHotbar(hotbar, inventory);
 });
 
 // =========================
@@ -2857,6 +2940,8 @@ function update(time, dt) {
     const isCrouching = crouchKey || stuckUnder;
     const isSprinting = firstPersonController.keys['ShiftLeft'] || firstPersonController.keys['ShiftRight'];
     const angryCatActive = cats.some(cat => cat.angryTime > 0);
+    // hrana vabi mačke, dokler je izbrana v inventarju
+    catAttractionActive = !heldCat && inventory.selectedItem !== null && inventory.selectedItem.type === 'food';
     const attackingCatActive = cats.some(cat => cat.attackTime > 0);
     const requestedSpeed = isCrouching ? 2.2 : isSprinting ? 8 : 5;
     firstPersonController.isCrouching = isCrouching;
